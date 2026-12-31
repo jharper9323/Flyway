@@ -45,9 +45,12 @@ const ORBIT_HEIGHT: float = 8.0
 const ORBIT_SPEED: float = 0.45
 const ORBIT_EASE: float = 1.2
 const ORBIT_FLAP_HZ: float = 1.15
-## Folded wing pose used while perched on the ground.
-const FOLDED_WING_PITCH: float = 1.35
-const FOLDED_WING_ROLL: float = 0.05
+## Folded perch pose, in radians. Both angles are negated per side so the pair
+## sweeps toward the tail and drops along the flanks symmetrically.
+const FOLDED_WING_SWEEP: float = 0.55
+const FOLDED_WING_DROP: float = 0.25
+## How quickly the wings ease between the flapping and folded poses.
+const FOLD_WING_RESPONSE: float = 6.0
 const COMPANION_BODY_RADIUS: float = 0.5
 ## Mirrors FlightState.PERCHED in flight_controller.gd (FLYING=0,
 ## APPROACHING_PERCH=1, PERCHED=2).
@@ -79,7 +82,10 @@ var _takeoff_flap: float = 0.0
 var _idle_phase: float = 0.0
 var _wing_nodes: Array[Node3D] = []
 var _wing_rest: Array[Vector3] = []
+var _wing_rest_basis: Array[Basis] = []
 var _wing_sides: Array[float] = []
+## 0..1 blend between the flapping pose and the folded perch pose.
+var _fold_blend: float = 0.0
 
 func _ready() -> void:
 	_rest_position = global_position
@@ -354,18 +360,25 @@ func _apply_visuals(delta: float) -> void:
 	if _hop_timer > 0.0:
 		angle += sin(_hop_timer * 24.0) * 0.6
 
+	# Ease the fold closed on landing and open again when rejoining the flock.
+	_fold_blend = lerpf(_fold_blend, 1.0 if landing else 0.0, 1.0 - exp(-FOLD_WING_RESPONSE * delta))
+
 	for i in _wing_nodes.size():
 		var rest := _wing_rest[i]
-		if landing:
-			# Fold flat against the torso, matching the player's perched pose.
-			_wing_nodes[i].rotation = Vector3(
-				rest.x + FOLDED_WING_PITCH,
-				rest.y,
-				rest.z + _wing_sides[i] * FOLDED_WING_ROLL
-			)
-		else:
+		var side := _wing_sides[i]
+		if _fold_blend <= 0.0:
 			# Wings lie along X, so a beat is a roll about Z, mirrored per side.
-			_wing_nodes[i].rotation = Vector3(rest.x, rest.y, rest.z + _wing_sides[i] * angle)
+			_wing_nodes[i].rotation = Vector3(rest.x, rest.y, rest.z + side * angle)
+			continue
+
+		# Perched blend: sweep each wing back toward the tail and drop it along
+		# the flank. Both angles are negated per side so the pair stays symmetric,
+		# matching the player crane's folded pose.
+		var flight_basis := Basis.from_euler(Vector3(rest.x, rest.y, rest.z + side * angle))
+		var folded_basis := _wing_rest_basis[i] * Basis(
+			Vector3.UP, -side * FOLDED_WING_SWEEP * _fold_blend
+		) * Basis(Vector3.BACK, -side * FOLDED_WING_DROP * _fold_blend)
+		_wing_nodes[i].basis = flight_basis.slerp(folded_basis, _fold_blend)
 
 	if _model != null:
 		if landing:
@@ -445,6 +458,7 @@ func _merge_bounds(node: Node3D, xform: Transform3D, boxes: Array[AABB]) -> void
 func _collect_wings(root: Node3D) -> void:
 	_wing_nodes.clear()
 	_wing_rest.clear()
+	_wing_rest_basis.clear()
 	_wing_sides.clear()
 	if root == null:
 		return
@@ -458,6 +472,7 @@ func _collect_wings(root: Node3D) -> void:
 			continue
 		_wing_nodes.append(wing)
 		_wing_rest.append(wing.rotation)
+		_wing_rest_basis.append(wing.basis)
 		_wing_sides.append(_wing_side_of(wing.name))
 
 func _has_wing_child(node: Node3D, candidates: Array[Node3D]) -> bool:

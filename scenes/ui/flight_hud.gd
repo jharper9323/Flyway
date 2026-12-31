@@ -17,13 +17,23 @@ const DISCOVERY_FADE_SEC: float = 0.8
 ## Short pause on the final arrival so the banner is readable before the hand-off.
 const COMPLETE_DELAY_SEC: float = 1.6
 
+## Compass strip geometry: eight directions per 360-degree turn, one cycle
+## across the 320 px viewport. Three cycles are laid side by side so the strip
+## can wrap seamlessly while the heading label stays centred under the caret.
+const COMPASS_CYCLE: float = 320.0
+const COMPASS_STEP: float = COMPASS_CYCLE / 8.0
+const COMPASS_CENTER: float = COMPASS_CYCLE * 0.5
+const COMPASS_REPEATS: int = 3
+const COMPASS_LABEL_CARDINAL: int = 16
+const COMPASS_LABEL_INTERCARDINAL: int = 13
+
 var _player: Node = null
 var _toast_remaining: float = 0.0
 var _discovery_remaining: float = 0.0
 var _transitioning: bool = false
 
 var _compass_viewport: Control = null
-var _compass_label: Label = null
+var _compass_scroll: Control = null
 var _counter_label: Label = null
 var _flock_label: Label = null
 var _forage_label: Label = null
@@ -201,11 +211,14 @@ func _stamina_text() -> String:
 
 
 func _update_compass() -> void:
-	if _player == null or _compass_label == null:
+	if _player == null or _compass_scroll == null:
 		return
-	var yaw_deg := rad_to_deg(_player.global_rotation.y)
-	var px_per_deg := 320.0 / 360.0
-	_compass_label.offset_left = -fmod(yaw_deg * px_per_deg, 320.0)
+	var yaw_deg := fposmod(rad_to_deg(_player.global_rotation.y), 360.0)
+	# Each 45-degree step moves one label (COMPASS_STEP px), so a full turn
+	# scrolls exactly one 320 px cycle. Keep the heading label centred; the
+	# offset wraps by whole cycles at 360 degrees so the loop is seamless.
+	var heading_step := yaw_deg / 45.0 * COMPASS_STEP
+	_compass_scroll.offset_left = COMPASS_CENTER - heading_step
 
 func _update_counter() -> void:
 	if _counter_label == null:
@@ -228,13 +241,63 @@ func _create_hud_extras() -> void:
 	_compass_viewport.offset_top = 8.0
 	_compass_viewport.offset_bottom = 36.0
 	add_child(_compass_viewport)
-	_compass_label = Label.new()
-	_compass_label.text = "N  NE  E  SE  S  SW  W  NW    N  NE  E  SE  S  SW  W  NW    N  NE  E  SE  S  SW  W  NW"
-	_compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_compass_label.offset_left = 0.0
-	_compass_label.offset_top = 0.0
-	_compass_label.offset_bottom = 28.0
-	_compass_viewport.add_child(_compass_label)
+
+	# Scrolling strip with three copies of the eight-direction cycle. The cycle
+	# sits at -320, 0 and 320 px so the strip stays covered while it wraps.
+	_compass_scroll = Control.new()
+	_compass_scroll.clip_contents = false
+	_compass_scroll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_compass_scroll.offset_left = 0.0
+	_compass_scroll.offset_top = 0.0
+	_compass_scroll.offset_right = COMPASS_CYCLE * COMPASS_REPEATS
+	_compass_scroll.offset_bottom = 28.0
+	_compass_viewport.add_child(_compass_scroll)
+
+	var directions := [
+		{"text": "N", "index": 0, "cardinal": true},
+		{"text": "NE", "index": 1, "cardinal": false},
+		{"text": "E", "index": 2, "cardinal": true},
+		{"text": "SE", "index": 3, "cardinal": false},
+		{"text": "S", "index": 4, "cardinal": true},
+		{"text": "SW", "index": 5, "cardinal": false},
+		{"text": "W", "index": 6, "cardinal": true},
+		{"text": "NW", "index": 7, "cardinal": false},
+	]
+	for repeat in range(COMPASS_REPEATS):
+		var base := float(repeat - 1) * COMPASS_CYCLE
+		for direction in directions:
+			var cardinal: bool = direction["cardinal"]
+			var centre: float = base + float(direction["index"]) * COMPASS_STEP
+
+			var label := Label.new()
+			label.text = direction["text"]
+			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			label.add_theme_font_size_override(
+				"font_size", (COMPASS_LABEL_CARDINAL if cardinal else COMPASS_LABEL_INTERCARDINAL)
+			)
+			var label_color := Color(0.95, 1.0, 0.95, 1.0) if cardinal else Color(0.72, 0.84, 0.82, 0.62)
+			label.add_theme_color_override("font_color", label_color)
+			label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.9))
+			label.add_theme_constant_override("outline_size", 4)
+			label.offset_left = centre - COMPASS_STEP * 0.5
+			label.offset_right = centre + COMPASS_STEP * 0.5
+			label.offset_top = 0.0
+			label.offset_bottom = 28.0
+			_compass_scroll.add_child(label)
+
+			# Subtle tick in the cell boundary between this label and the next.
+			var tick := ColorRect.new()
+			tick.color = Color(1.0, 1.0, 1.0, 0.32)
+			tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var tick_x: float = base + (float(direction["index"]) + 0.5) * COMPASS_STEP
+			tick.offset_left = tick_x - 1.0
+			tick.offset_right = tick_x + 1.0
+			tick.offset_top = 9.0
+			tick.offset_bottom = 19.0
+			_compass_scroll.add_child(tick)
+
 	var caret := Label.new()
 	caret.text = "▼"
 	caret.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

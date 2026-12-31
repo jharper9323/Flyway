@@ -524,9 +524,11 @@ func _update_visuals(delta: float) -> void:
 	_bank_angle = lerpf(_bank_angle, target_bank, 1.0 - exp(-maxf(bank_response, 0.0) * delta))
 	bird_model.set_bank(_bank_angle)
 	# Folded wings only once perched: during the swoop the bird stays extended
-	# and glides in, then folds flat on touchdown.
+	# and glides in, then folds on touchdown. The grounded flag drives the folded
+	# wing target (sweep back + drop down the flanks) on BirdModel.
+	var perched := state == FlightState.PERCHED
 	bird_model.set_flight_state(
-		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, state == FlightState.PERCHED
+		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, perched
 	)
 
 func _update_camera(delta: float) -> void:

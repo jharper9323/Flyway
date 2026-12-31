@@ -38,9 +38,9 @@ shape = SubResource("SphereShape3D_rdy7m")
 
 [node name="BirdModel" type="Node3D" parent="." unique_id=1745286109]
 script = ExtResource("3_bird_model")
-; Folded perch pose and the subtle idle bob used after touchdown.
-folded_wing_angle = -0.25
-folded_wing_pitch = 1.4
+; Folded perch pose: sweep the wings back and drop them along the flanks.
+folded_wing_sweep = 0.55
+folded_wing_drop = 0.25
 perch_bob_height = 0.04
 perch_bob_speed = 2.4
 perch_body_pitch = 0.08
