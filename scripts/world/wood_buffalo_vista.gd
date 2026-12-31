@@ -58,12 +58,12 @@ class Landmark:
 	## Blend width from the pad back into the marsh; 0 uses landmark_pad_falloff.
 	var pad_falloff: float = 0.0
 	## Optional capsule keepout for scattered props: radius and half length
-	## along the model's local X axis. A zero half length keeps it circular.
+	## along the model's local X axis. A zero half length falls back to the pad radius.
 	var keepout_radius: float = 0.0
 	var keepout_half_length: float = 0.0
 	## Bison keepout radius; 0 falls back to pad_radius + landmark_clearance.
 	var bison_avoid_radius: float = 0.0
-	## Local X/Z half extents of the model, sampled once with the pad.
+	## Local X/Z half extents of the model, used to size the dam's capsule keepout.
 	var half_extents: Vector2 = Vector2.ZERO
 	## Optional terrain cut-out under the model, in model units: the ground drops
 	## `pit_depth` below the pad inside `pit_radius` and blends back up across
@@ -936,7 +936,7 @@ func _bison_avoid_circles() -> PackedVector3Array:
 			var yaw := deg_to_rad(landmark.yaw_deg)
 			var axis := Vector2(cos(yaw), -sin(yaw))
 			for step in 3:
-				var t := (float(step) / 2.0) * 2.0 - 1.0
+				var t := float(step) - 1.0
 				var point := landmark.position + axis * landmark.keepout_half_length * t * 0.8
 				circles.append(Vector3(point.x, point.y, landmark.keepout_radius + 2.0))
 		else:
