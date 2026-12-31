@@ -296,7 +296,7 @@ func _apply_species(species_data: BirdSpecies) -> void:
 	flap_impulse = species_data.flap_impulse if species_data.flap_impulse > 0.0 else flap_impulse
 	turn_speed = species_data.turn_rate if species_data.turn_rate > 0.0 else turn_speed
 	if species_data.max_flap_stamina > 0.0:
-		max_stamina = species_data.max_flap_stamina
+		max_stamina = species_data.max_flap_stamina + GameState.max_stamina_bonus
 	if species_data.cruise_speed > 0.0:
 		cruise_speed = species_data.cruise_speed
 		max_speed = cruise_speed * 1.25

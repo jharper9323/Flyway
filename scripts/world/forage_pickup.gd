@@ -1,9 +1,10 @@
 class_name ForagePickup
 extends Area3D
 
-## One shoreline forage pickup for the Whooping Crane's Wood Buffalo stopover:
-## freshwater snails, aquatic nymphs, bulrush tubers and marsh frogs. Every mesh
-## is built procedurally (no .glb needed) and sits bird-scale on the muddy or
+## One shoreline forage pickup for a stopover: freshwater snails, aquatic nymphs,
+## bulrush tubers and marsh frogs at Wood Buffalo, plus waste corn kernels,
+## prairie snails, aquatic insects and sedge tubers along the Platte River. Every
+## mesh is built procedurally (no .glb needed) and sits bird-scale on the muddy or
 ## marshy margin, bobbing gently with an optional soft shimmer so it reads from
 ## the air without shouting over the wetlands.
 ##
@@ -14,7 +15,7 @@ extends Area3D
 
 const FORAGE_STAMINA_BONUS: float = 5.0
 
-enum Kind { SNAIL, NYMPH, TUBER, FROG }
+enum Kind { SNAIL, NYMPH, TUBER, FROG, CORN, PRAIRIE_SNAIL, AQUATIC_INSECT, SEDGE_TUBER }
 
 ## Stable key used by GameState so a forage patch counts only once.
 @export var pickup_id: String = "forage_pickup"
@@ -54,14 +55,16 @@ func _ready() -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = "ForageMesh"
 	match kind:
-		Kind.SNAIL:
+		Kind.SNAIL, Kind.PRAIRIE_SNAIL:
 			mesh.mesh = _build_snail_cluster()
-		Kind.NYMPH:
+		Kind.NYMPH, Kind.AQUATIC_INSECT:
 			mesh.mesh = _build_nymph_patch()
-		Kind.TUBER:
+		Kind.TUBER, Kind.SEDGE_TUBER:
 			mesh.mesh = _build_tuber_cluster()
 		Kind.FROG:
 			mesh.mesh = _build_frog_silhouette()
+		Kind.CORN:
+			mesh.mesh = _build_corn_cluster()
 	mesh.material_override = _build_material()
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_visual.add_child(mesh)
@@ -76,7 +79,7 @@ func _process(delta: float) -> void:
 		return
 	_elapsed += delta
 	_visual.position.y = hover_height + sin(_elapsed * bob_speed) * bob_height
-	if kind == Kind.NYMPH and _material != null:
+	if kind in [Kind.NYMPH, Kind.AQUATIC_INSECT] and _material != null:
 		var pulse := 0.65 + 0.35 * sin(_elapsed * bob_speed * 2.0)
 		_material.emission_energy_multiplier = clampf(shimmer * pulse, 0.0, 1.0)
 
@@ -132,6 +135,28 @@ func _build_material() -> StandardMaterial3D:
 			# Muted green frog silhouette among the wetland pools.
 			material.albedo_color = Color(0.52, 0.60, 0.46)
 			material.roughness = 0.75
+		Kind.CORN:
+			# Golden waste kernels left behind after the harvest.
+			material.albedo_color = Color(0.90, 0.70, 0.24)
+			material.roughness = 0.55
+			material.metallic = 0.0
+		Kind.PRAIRIE_SNAIL:
+			# Pale, chalky shell of the prairie river snails.
+			material.albedo_color = Color(0.86, 0.82, 0.68)
+			material.roughness = 0.65
+			material.metallic = 0.05
+		Kind.AQUATIC_INSECT:
+			# Slimy olive water insect with the same soft shimmer.
+			material.albedo_color = Color(0.42, 0.50, 0.36)
+			material.emission_enabled = true
+			material.emission = Color(0.30, 0.38, 0.26)
+			material.emission_energy_multiplier = 0.35
+			material.roughness = 0.5
+		Kind.SEDGE_TUBER:
+			# Fresh sedge shoots pushing out of the backwater mud.
+			material.albedo_color = Color(0.44, 0.48, 0.28)
+			material.roughness = 0.9
+			material.metallic = 0.0
 	return material
 
 ## Adds one textured triangle with a flat normal.
@@ -269,6 +294,23 @@ func _build_tuber_cluster() -> ArrayMesh:
 		var offset: Vector3 = shoots[i]
 		var height := 0.12 + (i % 3) * 0.04
 		_add_shoot(surface, 0.03, height, 6, offset, tilts[i], 0.05)
+	return surface.commit()
+
+## Waste corn: a broken cob with a few loose golden kernels around it.
+func _build_corn_cluster() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_add_cylinder(surface, 0.05, 0.20, 6, Vector3(0.0, 0.03, 0.0))
+	var kernels := [
+		Vector3(0.0, 0.20, 0.0),
+		Vector3(0.10, 0.16, 0.05),
+		Vector3(-0.08, 0.14, 0.07),
+		Vector3(0.04, 0.12, -0.10),
+		Vector3(-0.05, 0.11, -0.05),
+		Vector3(0.12, 0.10, -0.02),
+	]
+	for offset in kernels:
+		_add_cylinder(surface, 0.035, 0.05, 5, offset)
 	return surface.commit()
 
 ## Tiny muted green frog silhouette: lump body, small head, two hind-leg nubs.

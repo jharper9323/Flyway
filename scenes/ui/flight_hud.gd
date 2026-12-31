@@ -46,6 +46,9 @@ var _forage_label: Label = null
 var _perch_prompt_label: Label = null
 const DISCOVERY_TOTAL: int = 6
 
+## Landmarks this stopover can reveal; the scene overrides it for its own map.
+@export var discovery_total: int = DISCOVERY_TOTAL
+
 @onready var info_label: Label = $InfoLabel
 @onready var toast_label: Label = $ToastLabel
 @onready var discovery_label: Label = $DiscoveryLabel
@@ -81,6 +84,8 @@ func _ready() -> void:
 	if GameState.has_signal("forage_collected"):
 		GameState.forage_collected.connect(_on_forage_collected)
 	var vista := get_node_or_null("../WoodBuffaloVista")
+	if vista == null:
+		vista = get_node_or_null("../PlatteRiverVista")
 	if vista != null and vista.has_signal("landmark_discovered"):
 		vista.landmark_discovered.connect(_on_landmark_discovered)
 	_refresh()
@@ -204,7 +209,7 @@ func _on_forage_collected(display_name: String, count: int) -> void:
 func _update_forage() -> void:
 	if _forage_label == null:
 		return
-	_forage_label.text = "Forage: %d / %d" % [GameState.forage_count, GameState.FORAGE_TOTAL]
+	_forage_label.text = "Forage: %d / %d" % [GameState.stop_forage, GameState.FORAGE_TOTAL]
 
 func _on_stop_advanced(stop_name: String, _stop_index: int) -> void:
 	_show_toast("Arrived at %s" % stop_name)
@@ -247,8 +252,8 @@ func _update_counter() -> void:
 	if _counter_label == null:
 		return
 	_counter_label.text = "Discoveries: %d / %d    Rare finds: %d / %d" % [
-		GameState.discovered_landmarks.size(),
-		DISCOVERY_TOTAL,
+		GameState.stop_discoveries,
+		discovery_total,
 		GameState.rare_collectibles_count,
 		GameState.RARE_COLLECTIBLE_TOTAL,
 	]
@@ -333,7 +338,7 @@ func _create_hud_extras() -> void:
 	add_child(caret)
 	_counter_label = Label.new()
 	_counter_label.text = "Discoveries: 0 / %d    Rare finds: 0 / %d" % [
-		DISCOVERY_TOTAL, GameState.RARE_COLLECTIBLE_TOTAL,
+		discovery_total, GameState.RARE_COLLECTIBLE_TOTAL,
 	]
 	_counter_label.anchor_left = 0.0
 	_counter_label.anchor_top = 1.0

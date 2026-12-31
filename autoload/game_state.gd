@@ -59,6 +59,15 @@ var _joined_flock_ids: Array[String] = []
 ## so a pickup never counts twice (0..FORAGE_TOTAL).
 var forage_count: int = 0
 var forage_ids: Array[String] = []
+## Per-stop counters. Each stopover scene starts fresh with begin_stop(), while the
+## run-wide totals above keep the whole migration's tally for the journal.
+var stop_discoveries: int = 0
+var stop_forage: int = 0
+## True while the bird is flying through the current stop's departure tailwind.
+var departure_ready: bool = false
+## Permanent max-stamina upgrades earned from forage. BirdPlayer adds this on top of
+## the species' base stamina, so every upgrade survives the stopover scene change.
+var max_stamina_bonus: float = 0.0
 ## Consecutive unique thermals entered without landing or flapping (Catch the Draft bonus).
 var thermal_chain_count: int = 0
 ## Thermal ids in the current chain, kept unique so re-entries don't double-count.
@@ -103,19 +112,39 @@ func get_route() -> PackedStringArray:
 	return route
 
 ## Moves the player's target stopover forward or backward along the flyway.
-func advance_stop() -> void:
+## Pass announce = false when a departure gate advances the route and the next
+## stopover scene announces its own arrival instead.
+func advance_stop(announce: bool = true) -> void:
 	var route := get_route()
 	if current_stop_index >= route.size():
 		return
 	var reached_index := current_stop_index
 	current_stop_index += 1
 	var arrived_index := current_stop_index - 1
-	if arrived_index >= 0 and arrived_index < route.size():
+	if announce and arrived_index >= 0 and arrived_index < route.size():
 		stop_advanced.emit(route[arrived_index], arrived_index)
 	current_stop_index_changed.emit(current_stop_index)
 	if is_migration_complete():
 		_clock_running = false
 		migration_completed.emit()
+
+## Enters a stopover scene: pins the route index, clears the per-stop counters and
+## starts the flight clock. The run-wide totals, journal and stamina upgrades stay.
+func begin_stop(stop_index: int) -> void:
+	current_stop_index = clampi(stop_index, 0, get_route().size())
+	stop_discoveries = 0
+	stop_forage = 0
+	departure_ready = false
+	_clock_running = true
+	current_stop_index_changed.emit(current_stop_index)
+
+## Re-emits the current stopover's arrival so the new scene's HUD can welcome the
+## bird after a departure gate hands the run over.
+func announce_stop_arrival() -> void:
+	var route := get_route()
+	if current_stop_index < 0 or current_stop_index >= route.size():
+		return
+	stop_advanced.emit(route[current_stop_index], current_stop_index)
 
 func retreat_stop() -> void:
 	if current_stop_index <= -1:
@@ -128,6 +157,10 @@ func retreat_stop() -> void:
 func reset_stops(start_clock: bool = true) -> void:
 	current_stop_index = 0
 	migration_elapsed_sec = 0.0
+	stop_discoveries = 0
+	stop_forage = 0
+	departure_ready = false
+	max_stamina_bonus = 0.0
 	_clock_running = start_clock
 	current_stop_index_changed.emit(current_stop_index)
 
@@ -180,6 +213,7 @@ func discover_landmark(display_name: String) -> bool:
 	if display_name in discovered_landmarks:
 		return false
 	discovered_landmarks.append(display_name)
+	stop_discoveries += 1
 	return true
 
 ## Stores a Golden Hour postcard the first time its viewpoint is rested on.
@@ -224,7 +258,8 @@ func collect_forage(pickup_id: String, display_name: String) -> bool:
 		return false
 	forage_ids.append(pickup_id)
 	forage_count = mini(forage_count + 1, FORAGE_TOTAL)
-	forage_collected.emit(display_name, forage_count)
+	stop_forage = mini(stop_forage + 1, FORAGE_TOTAL)
+	forage_collected.emit(display_name, stop_forage)
 	return true
 
 func has_forage(pickup_id: String) -> bool:
@@ -237,6 +272,7 @@ func is_forage_collection_complete() -> bool:
 ## stamina to the new maximum, so each forage pickup leaves the bird a little
 ## stronger for the rest of the migration.
 func increase_max_stamina(amount: float) -> void:
+	max_stamina_bonus += amount
 	var bird := _find_bird()
 	if bird == null:
 		return

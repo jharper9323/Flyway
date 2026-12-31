@@ -1,0 +1,134 @@
+class_name DepartureGate
+extends Area3D
+
+## A stopover's departure gate: an invisible tailwind corridor the bird flies into
+## to leave for the next leg of the flyway.
+##
+## The corridor carries every CharacterBody3D along wind_direction and eases the
+## player's stamina drain, so entering it reads as catching the tailwind. The first
+## time the player bird enters, the gate advances the route to the next stopover
+## (without an arrival banner in the departing scene) and hands the run to
+## `next_scene_path`. The next stopover announces its own arrival.
+
+## Emitted once the route has been advanced; carries the stopover being flown to.
+signal departed(next_stop_name: String)
+
+## Short name for the gate, e.g. "Platte River Tailwind".
+@export var gate_name: String = "Departure Gate"
+## Scene handed the run when the bird enters. Empty keeps the bird in this scene.
+@export var next_scene_path: String = ""
+## Route index handed to the next stopover. -1 advances exactly one stop.
+@export var next_stop_index: int = -1
+## Only depart when the stopover at `next_stop_index` has this route name. Empty
+## lets any species use the gate; a name keeps a species-specific stopover scene
+## from hijacking another bird's flyway.
+@export var required_next_stop_name: String = ""
+## Announce the arrival here instead of leaving it to the next scene.
+@export var announce_arrival: bool = false
+## Seconds the tailwind corridor carries the bird before the hand-off.
+@export var transition_delay: float = 0.9
+
+@export var wind_direction: Vector3 = Vector3(0.0, 0.0, 1.0):
+	set(value):
+		wind_direction = value
+		if wind_direction.length() > 0.0:
+			wind_direction = wind_direction.normalized()
+
+@export var boost_speed: float = 14.0
+## Stamina drain multiplier for the player while inside (1.0 = normal drain).
+@export var stamina_drain_multiplier: float = 0.35
+
+var _bodies: Array[CharacterBody3D] = []
+var _triggered: bool = false
+
+func _ready() -> void:
+	monitoring = true
+	monitorable = true
+	body_entered.connect(_on_body_entered)
+	body_exited.connect(_on_body_exited)
+
+func _on_body_entered(body: Node3D) -> void:
+	if body is CharacterBody3D:
+		_bodies.append(body)
+	if _triggered or not _is_bird(body) or not _can_depart():
+		return
+	_triggered = true
+	_depart()
+
+## True when this gate belongs to the active species' current leg. A named
+## next stopover keeps a crane-only scene from hijacking another bird's flyway.
+func _can_depart() -> bool:
+	var target := _target_index()
+	if target < 0 or GameState.current_stop_index > target:
+		return false
+	if required_next_stop_name.is_empty():
+		return true
+	var route := GameState.get_route()
+	if target >= route.size():
+		return false
+	return route[target] == required_next_stop_name
+
+func _target_index() -> int:
+	if next_stop_index >= 0:
+		return next_stop_index
+	return GameState.current_stop_index + 1
+
+func _on_body_exited(body: Node3D) -> void:
+	if body is CharacterBody3D:
+		_bodies.erase(body)
+
+func _physics_process(delta: float) -> void:
+	if _bodies.is_empty():
+		return
+	var push := wind_direction * boost_speed * delta
+	for body in _bodies:
+		if _is_bird(body):
+			# flight_controller rebuilds velocity from input every frame, so the
+			# corridor carries the bird instead of nudging a velocity it discards.
+			body.move_and_collide(push)
+		else:
+			body.velocity += push
+	_apply_stamina_relief(delta)
+
+## Advances the route to the next stopover and hands the run to the next scene.
+func _depart() -> void:
+	GameState.departure_ready = true
+	var target := _target_index()
+	while GameState.current_stop_index < target and not GameState.is_migration_complete():
+		GameState.advance_stop(false)
+	if announce_arrival:
+		GameState.announce_stop_arrival()
+	departed.emit(GameState.get_current_stop_name())
+	if next_scene_path.is_empty():
+		return
+	await get_tree().create_timer(transition_delay).timeout
+	# The pause overlay may have been opened while the corridor carried the bird.
+	get_tree().paused = false
+	get_tree().change_scene_to_file(next_scene_path)
+
+## The player bird is the CharacterBody3D that exposes stamina.
+func _is_bird(body: Node) -> bool:
+	return body.get("stamina") is float
+
+func _apply_stamina_relief(delta: float) -> void:
+	var relief := 1.0 - clampf(stamina_drain_multiplier, 0.0, 1.0)
+	if relief <= 0.0:
+		return
+	var bird := _find_bird()
+	if bird == null or not _bodies.has(bird):
+		return
+	var max_stamina := float(bird.get("max_stamina"))
+	if max_stamina <= 0.0:
+		return
+	var stamina := clampf(float(bird.get("stamina")) + relief * 18.0 * delta, 0.0, max_stamina)
+	bird.set("stamina", stamina)
+	bird.emit_signal("stamina_changed", stamina / max_stamina)
+
+func _find_bird() -> Node:
+	var tree := get_tree()
+	if tree == null:
+		return null
+	var node := tree.root.find_child("Player", true, false)
+	if node == null or not node.get("stamina") is float:
+		return null
+	return node
