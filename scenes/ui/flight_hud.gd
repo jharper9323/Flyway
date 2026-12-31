@@ -1,36 +1,49 @@
 extends CanvasLayer
 
 ## Minimal flight HUD: active species, remaining stamina, elapsed flight time and
-## the current stopover. Flashes a short banner on each stopover arrival and
-## hands off to the migration summary once the route is flown.
+## the current stopover. Flashes a short banner on each stopover arrival, names a
+## sightseeing landmark the first time the bird flies past it, and hands off to
+## the migration summary once the route is flown.
 
 const MIGRATION_COMPLETE_SCENE_PATH: String = "res://scenes/ui/migration_complete.tscn"
 ## How long the arrival banner stays fully visible before fading out.
 const TOAST_HOLD_SEC: float = 2.5
 const TOAST_FADE_SEC: float = 0.6
+## Landmark discovery banner timing; it sits on its own label so it never hides
+## an arrival banner.
+const DISCOVERY_HOLD_SEC: float = 3.2
+const DISCOVERY_FADE_SEC: float = 0.8
 ## Short pause on the final arrival so the banner is readable before the hand-off.
 const COMPLETE_DELAY_SEC: float = 1.6
 
 var _player: Node = null
 var _toast_remaining: float = 0.0
+var _discovery_remaining: float = 0.0
 var _transitioning: bool = false
 
 @onready var info_label: Label = $InfoLabel
 @onready var toast_label: Label = $ToastLabel
+@onready var discovery_label: Label = $DiscoveryLabel
 @onready var complete_timer: Timer = $CompleteTimer
 
 func _ready() -> void:
 	_player = get_node_or_null("../Player")
 	toast_label.text = ""
 	toast_label.modulate.a = 0.0
+	discovery_label.text = ""
+	discovery_label.modulate.a = 0.0
 	complete_timer.timeout.connect(_on_complete_timer_timeout)
 	GameState.stop_advanced.connect(_on_stop_advanced)
 	GameState.migration_completed.connect(_on_migration_completed)
+	var vista := get_node_or_null("../WoodBuffaloVista")
+	if vista != null and vista.has_signal("landmark_discovered"):
+		vista.landmark_discovered.connect(_on_landmark_discovered)
 	_refresh()
 
 func _process(delta: float) -> void:
 	_refresh()
 	_update_toast(delta)
+	_update_discovery(delta)
 
 func _refresh() -> void:
 	var lines := PackedStringArray()
@@ -57,6 +70,17 @@ func _show_toast(message: String) -> void:
 	toast_label.text = message
 	_toast_remaining = TOAST_HOLD_SEC
 	toast_label.modulate.a = 1.0
+
+func _update_discovery(delta: float) -> void:
+	if _discovery_remaining <= 0.0:
+		return
+	_discovery_remaining = maxf(_discovery_remaining - delta, 0.0)
+	discovery_label.modulate.a = clampf(_discovery_remaining / DISCOVERY_FADE_SEC, 0.0, 1.0)
+
+func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> void:
+	discovery_label.text = "Discovered: %s" % display_name
+	_discovery_remaining = DISCOVERY_HOLD_SEC
+	discovery_label.modulate.a = 1.0
 
 func _on_stop_advanced(stop_name: String, _stop_index: int) -> void:
 	_show_toast("Arrived at %s" % stop_name)
