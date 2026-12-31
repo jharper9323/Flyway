@@ -10,6 +10,10 @@ const MIGRATION_COMPLETE_SCENE_PATH: String = "res://scenes/ui/migration_complet
 ## How long the arrival banner stays fully visible before fading out.
 const TOAST_HOLD_SEC: float = 2.5
 const TOAST_FADE_SEC: float = 0.6
+## Arrival banners ("Took off"/"Landed") are short so a status never sits over
+## the next discovery or forage pickup; hold plus fade totals ~1.2s.
+const ARRIVAL_HOLD_SEC: float = 0.7
+const ARRIVAL_FADE_SEC: float = 0.5
 ## Landmark discovery banner timing; it sits on its own label so it never hides
 ## an arrival banner.
 const DISCOVERY_HOLD_SEC: float = 3.2
@@ -29,6 +33,8 @@ const COMPASS_LABEL_INTERCARDINAL: int = 13
 
 var _player: Node = null
 var _toast_remaining: float = 0.0
+var _toast_hold: float = TOAST_HOLD_SEC
+var _toast_fade: float = TOAST_FADE_SEC
 var _discovery_remaining: float = 0.0
 var _transitioning: bool = false
 
@@ -105,14 +111,28 @@ func _refresh() -> void:
 
 func _update_toast(delta: float) -> void:
 	if _toast_remaining <= 0.0:
+		if toast_label.text != "":
+			toast_label.text = ""
+		toast_label.modulate.a = 0.0
 		return
 	_toast_remaining = maxf(_toast_remaining - delta, 0.0)
-	toast_label.modulate.a = clampf(_toast_remaining / TOAST_FADE_SEC, 0.0, 1.0)
+	toast_label.modulate.a = clampf(_toast_remaining / _toast_fade, 0.0, 1.0)
+	if _toast_remaining <= 0.0:
+		toast_label.text = ""
 
-func _show_toast(message: String) -> void:
+func _show_toast(message: String, arrival: bool = false) -> void:
 	toast_label.text = message
-	_toast_remaining = TOAST_HOLD_SEC
+	_toast_hold = ARRIVAL_HOLD_SEC if arrival else TOAST_HOLD_SEC
+	_toast_fade = ARRIVAL_FADE_SEC if arrival else TOAST_FADE_SEC
+	_toast_remaining = _toast_hold + _toast_fade
 	toast_label.modulate.a = 1.0
+
+## Clear the arrival/status toast at once so a newer discovery or forage banner
+## never shares the screen with a stale "Took off"/"Landed" message.
+func _hide_toast() -> void:
+	toast_label.text = ""
+	toast_label.modulate.a = 0.0
+	_toast_remaining = 0.0
 
 func _update_discovery(delta: float) -> void:
 	if _discovery_remaining <= 0.0:
@@ -121,6 +141,8 @@ func _update_discovery(delta: float) -> void:
 	discovery_label.modulate.a = clampf(_discovery_remaining / DISCOVERY_FADE_SEC, 0.0, 1.0)
 
 func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> void:
+	# A discovery replaces any lingering arrival/status toast immediately.
+	_hide_toast()
 	if GameState.discover_landmark(display_name):
 		_update_counter()
 	discovery_label.text = "Discovered: %s" % display_name
@@ -136,6 +158,7 @@ func _on_rare_collectible_collected(display_name: String, count: int) -> void:
 
 ## Reuses the discovery banner so postcards never hide an arrival toast.
 func _show_banner(message: String) -> void:
+	_hide_toast()
 	discovery_label.text = message
 	_discovery_remaining = DISCOVERY_HOLD_SEC
 	discovery_label.modulate.a = 1.0
@@ -148,10 +171,10 @@ func _on_perch_prompt_changed(visible: bool, text: String) -> void:
 	_perch_prompt_label.modulate.a = 1.0 if visible else 0.0
 
 func _on_took_off() -> void:
-	_show_toast("Took off")
+	_show_toast("Took off", true)
 
 func _on_landed() -> void:
-	_show_toast("Landed")
+	_show_toast("Landed", true)
 	GameState.reset_thermal_chain()
 
 func _on_perched(perch_name: String) -> void:

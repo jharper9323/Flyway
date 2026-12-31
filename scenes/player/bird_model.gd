@@ -286,11 +286,11 @@ func _apply_wings(angle: float) -> void:
 			_wing_nodes[i].rotation = Vector3(rest.x + flex, rest.y, rest.z + side * (angle + sway))
 			continue
 
-		# Perched blend: the flight pose is the slerp start and the folded pose
-		# is the target. The fold sweeps each wing back toward the tail and rolls
-		# it down the flank; both angles are negated per side so the pair stays
-		# symmetric. The wing pivots are at the body centre, so this combined
-		# yaw+roll is what actually tucks the plate instead of spinning it.
+		# Perched blend: the flight pose is the slerp start and the fully folded
+		# pose is the target. The slerp alone interpolates the sweep/drop, so the
+		# fold scales smoothly from 0 to 1 instead of being scaled twice. Both
+		# angles are negated per side so the pair stays symmetric; the wing pivots
+		# are at the body centre, so this combined yaw+roll tucks the plate.
 		var sway := 0.0
 		var flex := 0.0
 		if glide > 0.0 and blend < 1.0:
@@ -299,8 +299,8 @@ func _apply_wings(angle: float) -> void:
 			flex = sin(phase * 0.63 + side * 0.8) * glide_sway_angle * 0.7 * glide * (1.0 - blend)
 		var flight_basis := Basis.from_euler(Vector3(rest.x + flex, rest.y, rest.z + side * (angle + sway)))
 		var folded_basis := _wing_rest_basis[i] * Basis(
-			Vector3.UP, -side * folded_wing_sweep * blend
-		) * Basis(Vector3.BACK, -side * folded_wing_drop * blend)
+			Vector3.UP, -side * folded_wing_sweep
+		) * Basis(Vector3.BACK, -side * folded_wing_drop)
 		_wing_nodes[i].basis = flight_basis.slerp(folded_basis, blend)
 
 func _apply_body_pose() -> void:

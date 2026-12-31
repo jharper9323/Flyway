@@ -1280,7 +1280,8 @@ func _add_forage_pickup(pickup_id: String, display_name: String, kind: int, spot
 	var point := Vector2(spot.x, spot.y)
 	# Nudge pickups out of any landmark interior so they read as margin finds
 	# rather than sitting on a pad or inside a dam bank.
-	for _i in 6:		var worst := 0.0
+	for _i in 6:
+		var worst := 0.0
 		var nearest: Landmark = null
 		for landmark in _landmarks:
 			var clearance := _landmark_clearance_for(landmark, point.x, point.y)

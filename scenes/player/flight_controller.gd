@@ -135,6 +135,12 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 @export var perch_flare_start: float = 0.45
 ## Seconds before touchdown that the single braking flap fires.
 @export var perch_braking_flap_time: float = 0.12
+## How far above the terrain the chase camera must sit, and how far above the
+## camera the downward clearance probe starts. The probe catches a camera target
+## that a steep rim (e.g. the Karst Sinkhole Rim) has swallowed before the
+## SpringArm can shorten around it.
+const CAMERA_TERRAIN_MARGIN: float = 0.6
+const CAMERA_TERRAIN_PROBE_HEIGHT: float = 128.0
 
 @export_group("Camera")
 ## Higher values = slower, laggier camera follow.
@@ -159,6 +165,10 @@ var stamina: float = 100.0
 var state: FlightState = FlightState.FLYING
 ## Elevated perch the bird is snapped to, or null for terrain/nest auto-land.
 var _perch: PerchPoint = null
+## Perch the bird just took off from. Its prompt stays suppressed until the
+## player leaves the perch's radius so the old "[E] Perch: ..." cannot reappear
+## (or linger) immediately after a takeoff.
+var _prompt_suppressed_perch: PerchPoint = null
 ## Tween-driven approach state for the smooth swoop-to-perch transition.
 var _approach_tween: Tween = null
 var _approach_start: Vector3 = Vector3.ZERO
@@ -240,6 +250,11 @@ func _ready() -> void:
 	# The nest and landmark bodies live on their own layers; keep the bird able
 	# to collide with them while flying, but use GROUND_COLLISION_MASK for probes.
 	collision_mask = FULL_COLLISION_MASK
+	# Let the chase arm shorten around terrain and landmark bodies so the camera
+	# cannot end up inside a mesh; the ground clamp below covers the target and
+	# the arm end when the arm ray starts inside a slope.
+	spring_arm.collision_mask = FULL_COLLISION_MASK
+	spring_arm.margin = 0.15
 	var gs := _find_game_state()
 	if gs != null and gs.has_signal("active_species_changed"):
 		gs.active_species_changed.connect(_on_active_species_changed)
@@ -489,8 +504,13 @@ func _try_takeoff() -> void:
 		return
 	stamina = maxf(0.0, stamina - STAMINA_PER_FLAP * 1.5)
 	_yaw_rate = 0.0
-	state = FlightState.FLYING
+	# Leaving a perch must clear its prompt at once and suppress it until the
+	# player is out of range, otherwise the label snaps back on the first frame
+	# after takeoff and lingers mid-flight.
+	_prompt_suppressed_perch = _perch
 	_perch = null
+	_set_perch_prompt(false, "")
+	state = FlightState.FLYING
 	_begin_takeoff()
 
 ## Starts the grounded takeoff transition: a quick upward hop, the deeper and
@@ -550,6 +570,38 @@ func _update_camera(delta: float) -> void:
 	spring_arm.spring_length = _flock_spring_length
 	spring_arm.global_position = _camera_target
 	spring_arm.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
+	_apply_camera_ground_clearance()
+
+## Raises the camera rig until its origin and the camera itself clear the
+## terrain/nest surface. A steep rim can put the follow target (or the arm end)
+## inside the mesh; lifting the rig keeps the lens above the terrain instead of
+## showing the underside of the map. The target keeps the raise so the rig
+## does not sit in the slope while the smoothing catches up.
+func _apply_camera_ground_clearance() -> void:
+	var raise := _terrain_clearance_offset(spring_arm.global_position)
+	var camera := spring_arm.get_node_or_null("Camera3D") as Camera3D
+	if camera != null:
+		raise = maxf(raise, _terrain_clearance_offset(camera.global_position))
+	if raise <= 0.0:
+		return
+	spring_arm.global_position.y += raise
+	_camera_target.y = maxf(_camera_target.y, spring_arm.global_position.y)
+
+## Returns how far `position` must rise to sit above the terrain/nest surface,
+## or 0.0 when it is already clear. The probe runs from well above to well below
+## the position and uses the first surface hit: if that surface is above the
+## position, the position is inside (or under) the mesh and needs lifting.
+func _terrain_clearance_offset(position: Vector3) -> float:
+	var origin := position + Vector3.UP * CAMERA_TERRAIN_PROBE_HEIGHT
+	var end := position - Vector3.UP * CAMERA_TERRAIN_PROBE_HEIGHT
+	var query := PhysicsRayQueryParameters3D.create(origin, end, GROUND_COLLISION_MASK, [self])
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return 0.0
+	var surface_y: float = hit.position.y
+	if surface_y <= position.y:
+		return 0.0
+	return surface_y + CAMERA_TERRAIN_MARGIN - position.y
 
 ## Probes the terrain/nest layers below the bird. Tall landmark bodies are
 ## excluded so flying next to a tower/sign never counts as landing on them.
@@ -580,6 +632,9 @@ func _check_ground(pre_fall_speed: float, pre_horizontal_speed: float) -> void:
 func _land_on_surface(surface_point: Vector3, normal: Vector3, perch: PerchPoint) -> void:
 	state = FlightState.PERCHED
 	_perch = perch
+	# A landing resolves any suppressed takeoff perch; the prompt rules below
+	# decide whether a different perch should be advertised.
+	_prompt_suppressed_perch = null
 	_ground_normal = normal.normalized()
 	_ground_point = surface_point
 	_heading = rotation.y
@@ -728,7 +783,11 @@ func _cancel_approach_and_takeoff() -> void:
 	_pitch = 0.0
 	rotation.x = 0.0
 	state = FlightState.FLYING
+	# The aborted approach target is not a perch the bird is standing on, but
+	# its prompt should not reappear while the bird launches away from it.
+	_prompt_suppressed_perch = _perch
 	_perch = null
+	_set_perch_prompt(false, "")
 	_begin_takeoff()
 
 ## True while the bird is settled on a perch or the terrain; companions use
@@ -809,27 +868,42 @@ func _align_to_ground() -> void:
 func _forward_from_heading(yaw: float) -> Vector3:
 	return Vector3(-sin(yaw), 0.0, -cos(yaw))
 
-func _find_near_perch() -> PerchPoint:
+func _find_near_perch(excluded: PerchPoint = null) -> PerchPoint:
 	var best: PerchPoint = null
 	var best_distance := INF
 	for node in get_tree().get_nodes_in_group("perch_points"):
 		var perch := node as PerchPoint
-		if perch == null:
+		if perch == null or not is_instance_valid(perch) or perch == excluded:
 			continue
-		var radius := perch.prompt_radius if perch.prompt_radius > 0.0 else perch_prompt_radius
 		var distance := global_position.distance_to(perch.global_position)
-		if distance <= radius and distance < best_distance:
+		if distance <= _perch_radius(perch) and distance < best_distance:
 			best = perch
 			best_distance = distance
 	return best
 
-func _update_perch_prompt() -> void:
-	var perch := _find_near_perch()
-	var visible := perch != null and (state == FlightState.FLYING or perch != _perch)
-	var text := ""
-	if visible:
-		text = "[E] Perch: %s" % perch.display_name
+func _perch_radius(perch: PerchPoint) -> float:
+	return perch.prompt_radius if perch.prompt_radius > 0.0 else perch_prompt_radius
+
+func _set_perch_prompt(visible: bool, text: String) -> void:
 	if visible != perch_prompt_visible or text != perch_prompt_text:
 		perch_prompt_visible = visible
 		perch_prompt_text = text
 		perch_prompt_changed.emit(visible, text)
+
+func _update_perch_prompt() -> void:
+	# Clear the takeoff suppression once the player is outside the perch they
+	# left, so a later return can advertise it again.
+	if _prompt_suppressed_perch != null:
+		if not is_instance_valid(_prompt_suppressed_perch) or global_position.distance_to(_prompt_suppressed_perch.global_position) > _perch_radius(_prompt_suppressed_perch):
+			_prompt_suppressed_perch = null
+
+	# While taking off, the perch just left is excluded so its prompt cannot
+	# snap back on the first frame after E/Space; a different nearby perch is
+	# still advertised. Distance is re-checked every frame, so leaving a perch's
+	# radius clears the label immediately.
+	var perch := _find_near_perch(_prompt_suppressed_perch)
+	var visible := perch != null and (state == FlightState.FLYING or perch != _perch)
+	var text := ""
+	if visible:
+		text = "[E] Perch: %s" % perch.display_name
+	_set_perch_prompt(visible, text)
