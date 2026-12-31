@@ -1407,22 +1407,23 @@ func _place_bison_herds() -> void:
 ## Places three lone companion birds at quiet corners of the park for the Lost
 ## Flock bonus: the Salt Plains edge, the Karst Sinkhole rim and the Beaver Dam
 ## marsh. Each recruits into a trailing V-formation when the player approaches.
+## Formation slots live on CompanionBird (widened/staggered so wingtips clear).
 func _place_companion_birds() -> void:
 	var specs := [
 		{
 			"companion_id": "FlockSaltPlains",
 			"position": Vector2(salt_plains_position.x - 10.0, salt_plains_position.y + 10.0),
-			"slot": Vector3(-2.5, 0.5, 5.0),
+			"slot": CompanionBird.LEFT_BACK_SLOT,
 		},
 		{
 			"companion_id": "FlockKarstSinkhole",
 			"position": Vector2(karst_position.x + 8.0, karst_position.y - 12.0),
-			"slot": Vector3(2.5, 0.5, 5.0),
+			"slot": CompanionBird.RIGHT_BACK_SLOT,
 		},
 		{
 			"companion_id": "FlockBeaverDam",
 			"position": Vector2(beaver_dam_position.x - 16.0, beaver_dam_position.y + 8.0),
-			"slot": Vector3(0.0, 1.0, 7.0),
+			"slot": CompanionBird.REAR_WING_SLOT,
 		},
 	]
 	for spec in specs:

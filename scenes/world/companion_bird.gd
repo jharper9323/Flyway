@@ -15,12 +15,43 @@ const COMPANION_SCALE: float = 0.85
 @export var recruit_radius: float = 8.0
 ## Unique id used so recruiting the same companion twice does not double-count.
 @export var companion_id: String = ""
+## V-formation slots, relative to the player's basis (+Z behind, +Y up).
+## Widened and staggered so wingtips clear the player bird and each other:
+## the side slots are farther out and back, while the rear wing sits higher
+## and further aft.
+const LEFT_BACK_SLOT: Vector3 = Vector3(-3.0, 0.6, 5.4)
+const RIGHT_BACK_SLOT: Vector3 = Vector3(3.0, 0.6, 5.4)
+const REAR_WING_SLOT: Vector3 = Vector3(0.0, 1.3, 7.4)
 ## Formation slot flown once recruited, relative to the player's basis (+Z is behind).
-@export var slot: Vector3 = Vector3(-2.5, 0.5, 5.0)
+@export var slot: Vector3 = LEFT_BACK_SLOT
 ## How quickly the companion eases toward its formation slot.
 @export var follow_speed: float = 7.0
 ## Cruise flap beats per second while following, scaled by airspeed.
 @export var cruise_flap_hz: float = 1.8
+
+## While perched, a companion looks for the nearest open ground/perch spot
+## within this radius and descends no more than this far for a gentle landing.
+const LANDING_SEARCH_RADIUS: float = 7.0
+const MAX_LANDING_DROP: float = 6.0
+## Distance within which a landed companion counts as settled with the player.
+const LANDED_FOLLOW_RADIUS: float = 2.0
+## Distance at which a descending companion counts as landed.
+const LANDING_SETTLE_RADIUS: float = 0.35
+const DESCENT_SPEED: float = 2.2
+const DESCENT_HORIZONTAL_SPEED: float = 2.0
+## Wide, slow orbit used when no open spot is nearby.
+const ORBIT_RADIUS: float = 8.0
+const ORBIT_HEIGHT: float = 8.0
+const ORBIT_SPEED: float = 0.45
+const ORBIT_EASE: float = 1.2
+const ORBIT_FLAP_HZ: float = 1.15
+## Folded wing pose used while perched on the ground.
+const FOLDED_WING_PITCH: float = 1.35
+const FOLDED_WING_ROLL: float = 0.05
+const COMPANION_BODY_RADIUS: float = 0.5
+## Mirrors FlightState.PERCHED in flight_controller.gd (FLYING=0,
+## APPROACHING_PERCH=1, PERCHED=2).
+const PLAYER_PERCED_STATE: int = 2
 
 var _player: Node3D = null
 var _proximity: Area3D = null
@@ -37,6 +68,13 @@ var _hop_timer: float = 0.0
 var _flap_phase: float = 0.0
 ## Slow orbit while the player is perched.
 var _orbit_phase: float = 0.0
+## Where the companion is in its perched lifecycle.
+enum Phase { FOLLOW, DESCEND, LANDED, CIRCLE }
+var _phase: Phase = Phase.FOLLOW
+var _landing_target: Vector3 = Vector3.ZERO
+var _landing_heading: float = 0.0
+## Quick flap burst for the moment the player takes off again.
+var _takeoff_flap: float = 0.0
 ## Gentle idle bob while resting.
 var _idle_phase: float = 0.0
 var _wing_nodes: Array[Node3D] = []
@@ -62,16 +100,18 @@ func _process(delta: float) -> void:
 		if _player == null:
 			return
 
-	# FlightState.PERCHED == 1 (see flight_controller.gd).
-	var perched: bool = _player.get("state") == 1
-
 	if not _joined:
 		_update_resting(delta)
 		return
 
-	if perched:
-		_update_circling(delta)
+	if _is_player_perched():
+		_update_while_perched(delta)
 	else:
+		if _phase != Phase.FOLLOW:
+			# The player is airborne again: rejoin the V-formation with a quick
+			# flap burst instead of dropping out of the sky.
+			_phase = Phase.FOLLOW
+			_takeoff_flap = 1.0
 		_update_following(delta)
 	_apply_visuals(delta)
 
@@ -119,19 +159,166 @@ func _update_following(delta: float) -> void:
 	if _model != null:
 		_model.rotation = Vector3.ZERO
 
-## Circles loosely overhead while the player is perched, until takeoff.
+## Perched behavior: land on the nearest open ground/perch spot around the
+## player, or lazily circle overhead in a wide orbit if no open spot is reachable.
+func _update_while_perched(delta: float) -> void:
+	if _phase == Phase.CIRCLE:
+		_update_circling(delta)
+		return
+
+	if _phase == Phase.LANDED:
+		if _player.global_position.distance_to(_landing_target) <= LANDED_FOLLOW_RADIUS:
+			return
+		_phase = Phase.DESCEND
+
+	if _phase == Phase.DESCEND and _player.global_position.distance_to(_landing_target) > LANDED_FOLLOW_RADIUS:
+		_retarget_landing()
+		if _phase == Phase.CIRCLE:
+			_update_circling(delta)
+			return
+
+	if _phase != Phase.DESCEND:
+		var spot := _find_landing_spot()
+		if spot == Vector3.INF:
+			_begin_circle()
+			return
+		_landing_target = spot
+		_landing_heading = _player.rotation.y
+		_phase = Phase.DESCEND
+
+	_update_descending(delta)
+
+## Moves the descent target to the best open spot near the player, or switches
+## to the overhead orbit when none is reachable.
+func _retarget_landing() -> void:
+	var spot := _find_landing_spot()
+	if spot == Vector3.INF:
+		_begin_circle()
+		return
+	_landing_target = spot
+	_landing_heading = _player.rotation.y
+
+func _begin_circle() -> void:
+	_phase = Phase.CIRCLE
+	var offset := global_position - (_player.global_position + Vector3.UP * ORBIT_HEIGHT)
+	_orbit_phase = atan2(offset.z, offset.x)
+	_update_circling(0.0)
+
+## Gently descends to the chosen landing spot and folds the wings on arrival.
+func _update_descending(delta: float) -> void:
+	var to_target := _landing_target - global_position
+	var horizontal_distance := Vector2(to_target.x, to_target.z).length()
+	if horizontal_distance > 0.01:
+		var speed := minf(DESCENT_HORIZONTAL_SPEED, horizontal_distance / maxf(delta, 0.001))
+		global_position.x += to_target.x / horizontal_distance * speed * delta
+		global_position.z += to_target.z / horizontal_distance * speed * delta
+
+	global_position.y = move_toward(global_position.y, _landing_target.y, DESCENT_SPEED * delta)
+	rotation.y = lerp_angle(rotation.y, _landing_heading, 1.0 - exp(-6.0 * delta))
+
+	if global_position.distance_to(_landing_target) <= LANDING_SETTLE_RADIUS:
+		_landed_on_spot()
+
+func _landed_on_spot() -> void:
+	global_position = _landing_target
+	rotation.y = _landing_heading
+	_phase = Phase.LANDED
+	_flap_phase = 0.0
+	_takeoff_flap = 0.0
+
+## True when the player is in the PERCHED state (or exposes is_perched()).
+func _is_player_perched() -> bool:
+	if _player == null:
+		return false
+	if _player.has_method("is_perched"):
+		return bool(_player.is_perched())
+	# FlightState.PERCHED == 2 in flight_controller.gd.
+	var value: Variant = _player.get("state")
+	return value is int and int(value) == PLAYER_PERCED_STATE
+
+## Finds the nearest open perch point or ground sample around the player.
+## Returns Vector3.INF when nothing suitable is reachable.
+func _find_landing_spot() -> Vector3:
+	var origin := _player.global_position
+	var best := Vector3.INF
+	var best_score := INF
+
+	# Perch points are the safest spots: flat, marked and already walkable.
+	for node in get_tree().get_nodes_in_group("perch_points"):
+		var perch := node as PerchPoint
+		if perch == null:
+			continue
+		# Never target the perch the player is standing on.
+		if perch.global_position.distance_to(origin) < 1.2:
+			continue
+		var drop := origin.y - perch.global_position.y
+		if drop < -1.5 or drop > MAX_LANDING_DROP:
+			continue
+		var spot := perch.global_position + Vector3.UP * (COMPANION_BODY_RADIUS + 0.03)
+		var horizontal := Vector2(spot.x - origin.x, spot.z - origin.z).length()
+		var score := horizontal + absf(drop) * 0.25
+		if score < best_score:
+			best = spot
+			best_score = score
+
+	# Sample open ground in rings around the player.
+	for radius in [2.5, 4.0, 5.5, 7.0]:
+		for i in range(12):
+			var angle := TAU * float(i) / 12.0
+			var candidate := origin + Vector3(cos(angle) * radius, 0.0, sin(angle) * radius)
+			var hit := _raycast_ground(candidate)
+			if hit.is_empty():
+				continue
+			var ground_point: Vector3 = hit.position
+			var normal: Vector3 = hit.normal
+			if normal.y < 0.7:
+				continue
+			var drop := origin.y - ground_point.y
+			if drop < -1.0 or drop > MAX_LANDING_DROP:
+				continue
+			var spot := ground_point + Vector3.UP * (COMPANION_BODY_RADIUS + 0.03)
+			if not _is_spot_open(spot):
+				continue
+			var horizontal := Vector2(spot.x - origin.x, spot.z - origin.z).length()
+			var score := horizontal + absf(drop) * 0.25
+			if score < best_score:
+				best = spot
+				best_score = score
+
+	return best if best_score < INF else Vector3.INF
+
+## Raycasts straight down for terrain, excluding the companion and the player.
+func _raycast_ground(candidate: Vector3) -> Dictionary:
+	var origin := candidate + Vector3.UP * 4.0
+	var end := candidate - Vector3.UP * 24.0
+	var query := PhysicsRayQueryParameters3D.create(origin, end, 1 | 4, [self, _player])
+	return _player.get_world_3d().direct_space_state.intersect_ray(query)
+
+## True when a ground spot has a couple of metres of headroom so it reads as
+## open rather than tucked under a tree or rock.
+func _is_spot_open(spot: Vector3) -> bool:
+	var query := PhysicsRayQueryParameters3D.create(
+		spot + Vector3.UP * 0.2, spot + Vector3.UP * 3.0, 1, [self, _player]
+	)
+	return _player.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+## Circles wide and slow overhead with gentle flapping until the player takes off.
 func _update_circling(delta: float) -> void:
-	_orbit_phase += delta * 0.9
-	var centre := _player.global_position + Vector3.UP * 7.0
-	var offset := Vector3(sin(_orbit_phase) * 5.0, 2.5, cos(_orbit_phase) * 5.0)
+	_orbit_phase += delta * ORBIT_SPEED
+	var centre := _player.global_position + Vector3.UP * ORBIT_HEIGHT
+	var offset := Vector3(cos(_orbit_phase) * ORBIT_RADIUS, 0.0, sin(_orbit_phase) * ORBIT_RADIUS)
 	var target := centre + offset
-	global_position = global_position.lerp(target, 1.0 - exp(-follow_speed * delta))
-	# Face toward the player.
-	var dir := (_player.global_position - global_position)
-	if dir.length() > 0.01:
-		rotation.y = atan2(-dir.x, -dir.z)
+	global_position = global_position.lerp(target, 1.0 - exp(-ORBIT_EASE * delta))
+
+	# Fly along the tangent so the orbit reads as a lazy circle rather than a hover.
+	var tangent := Vector3(-sin(_orbit_phase), 0.0, cos(_orbit_phase))
+	rotation.y = lerp_angle(rotation.y, _yaw_to_direction(tangent), 1.0 - exp(-3.0 * delta))
 	if _model != null:
+		_model.position = Vector3(0.0, sin(_idle_phase * 0.8) * 0.03, 0.0)
 		_model.rotation = Vector3.ZERO
+
+func _yaw_to_direction(direction: Vector3) -> float:
+	return atan2(-direction.x, -direction.z)
 
 func _apply_visuals(delta: float) -> void:
 	var airspeed := 0.0
@@ -142,14 +329,50 @@ func _apply_visuals(delta: float) -> void:
 			airspeed = current
 	var cruise := 15.0  # Matches the Whooping Crane cruise speed.
 	var speed_fraction := clampf(airspeed / cruise, 0.0, 2.0)
-	_flap_phase = fposmod(_flap_phase + TAU * cruise_flap_hz * speed_fraction * delta, TAU)
-	var angle := sin(_flap_phase) * 0.3
+
+	var landing := _phase == Phase.LANDED
+	var circling := _phase == Phase.CIRCLE
+	var descending := _phase == Phase.DESCEND
+
+	# Perched birds flap gently while circling or descending, then hold folded
+	# wings once landed; following birds beat in time with the player's airspeed.
+	var flap_hz := cruise_flap_hz * speed_fraction
+	var amplitude := 0.3
+	if landing:
+		flap_hz = 0.0
+		amplitude = 0.0
+	elif circling or descending:
+		flap_hz = ORBIT_FLAP_HZ
+		amplitude = 0.22
+	if _takeoff_flap > 0.0:
+		flap_hz = maxf(flap_hz, 2.4)
+		amplitude = maxf(amplitude, 0.55)
+		_takeoff_flap = maxf(_takeoff_flap - delta * 1.6, 0.0)
+
+	_flap_phase = fposmod(_flap_phase + TAU * flap_hz * delta, TAU)
+	var angle := sin(_flap_phase) * amplitude
 	if _hop_timer > 0.0:
 		angle += sin(_hop_timer * 24.0) * 0.6
+
 	for i in _wing_nodes.size():
-		_wing_nodes[i].rotation = Vector3(_wing_rest[i].x, _wing_rest[i].y, _wing_rest[i].z + _wing_sides[i] * angle)
+		var rest := _wing_rest[i]
+		if landing:
+			# Fold flat against the torso, matching the player's perched pose.
+			_wing_nodes[i].rotation = Vector3(
+				rest.x + FOLDED_WING_PITCH,
+				rest.y,
+				rest.z + _wing_sides[i] * FOLDED_WING_ROLL
+			)
+		else:
+			# Wings lie along X, so a beat is a roll about Z, mirrored per side.
+			_wing_nodes[i].rotation = Vector3(rest.x, rest.y, rest.z + _wing_sides[i] * angle)
+
 	if _model != null:
-		_model.position = Vector3(0.0, sin(_idle_phase * 3.0) * 0.05, 0.0)
+		if landing:
+			# Subtle idle bob while folded on the perch or ground.
+			_model.position = Vector3(0.0, sin(_idle_phase * 0.8) * 0.025, 0.0)
+		else:
+			_model.position = Vector3(0.0, sin(_idle_phase * 3.0) * 0.05, 0.0)
 
 func _on_proximity_body_entered(body: Node3D) -> void:
 	if _joined:
