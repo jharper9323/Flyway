@@ -6,8 +6,10 @@ extends Node3D
 ## Everything is generated in code from the exported tuning values below, so the
 ## whole vista stays one editable node in the flight scene: gently rolling marsh
 ## shelves and dry spruce/tamarack ridges, a shallow tinted water plane with a
-## winding river bend, scattered wetland props, the crane nest landmark and the
-## four sightseeing landmarks arranged by real-world compass direction.
+## winding river bend, scattered wetland props, the crane nest landmark, the
+## sightseeing landmarks arranged by real-world compass direction, the World's
+## Largest Beaver Dam in the southern delta marsh and a roaming wood bison herd
+## on the salt plains meadow.
 ##
 ## Gameplay is untouched: the scattered props are visual-only (the entrance sign
 ## and delta tower also carry a box collider), the terrain collider only sits
@@ -27,6 +29,7 @@ const MODEL_PARK_SIGN: String = "res://assets/models/park_sign.glb"
 const MODEL_KARST: String = "res://assets/models/karst_sinkhole.glb"
 const MODEL_SALT_PLAINS: String = "res://assets/models/salt_plains.glb"
 const MODEL_DELTA_TOWER: String = "res://assets/models/delta_tower.glb"
+const MODEL_BEAVER_DAM: String = "res://assets/models/beaver_dam.glb"
 
 ## How far a landmark base sinks into its pad, hiding the seam against the terrain.
 const LANDMARK_GROUND_SINK: float = 0.04
@@ -45,6 +48,17 @@ class Landmark:
 	var pad_radius: float
 	## Minimum pad height above the water line, so a clearing never floods.
 	var pad_above_water: float
+	## When true the pad sits at exactly `pad_above_water` over the water line
+	## instead of following the ground, so a negative value floods the pad.
+	var pad_fixed: bool = false
+	## Blend width from the pad back into the marsh; 0 uses landmark_pad_falloff.
+	var pad_falloff: float = 0.0
+	## Optional terrain cut-out under the model, in model units: the ground drops
+	## `pit_depth` below the pad inside `pit_radius` and blends back up across
+	## `pit_falloff`. Keeps a sunken bowl from filling back in with terrain.
+	var pit_radius: float = 0.0
+	var pit_falloff: float = 0.0
+	var pit_depth: float = 0.0
 	## Solid landmarks get a box collider so the bird cannot fly through them.
 	var solid: bool
 	## Terrain height of the pad, sampled once the vista is configured.
@@ -108,6 +122,8 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export_group("Water")
 ## Extent of the water plane, larger than the terrain so it reaches the fog.
 @export var water_size: float = 460.0
+## The surface is a grid so it can be holed under the sunken karst pit.
+@export var water_cells: int = 64
 @export var water_tint: Color = Color(0.20, 0.37, 0.39, 0.82)
 @export var water_metallic: float = 0.45
 @export var water_roughness: float = 0.08
@@ -171,6 +187,15 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export var delta_tower_position: Vector2 = Vector2(18.0, 98.0)
 @export var delta_tower_scale: float = 1.5
 @export var delta_tower_yaw_deg: float = 0.0
+## World's Largest Beaver Dam, out in the remote southeastern Lake Claire marsh.
+## It spans a water channel, so its pad is pinned below the water line: the basin
+## floods and the water plane becomes the impoundment.
+@export var beaver_dam_position: Vector2 = Vector2(58.0, 76.0)
+@export var beaver_dam_scale: float = 1.25
+@export var beaver_dam_yaw_deg: float = 8.0
+@export var beaver_dam_pad_above_water: float = -0.60
+## Reed bed planted around the impounded pond's shoreline.
+@export var beaver_dam_cattails: int = 56
 ## How close the bird must fly to a landmark to discover it, in metres.
 @export var landmark_discovery_radius: float = 18.0
 ## Height above a landmark base of the discovery sphere's centre.
@@ -179,16 +204,39 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export var landmark_clearance: float = 3.0
 ## Width of the slope that blends each flat pad back into the rolling marsh.
 @export var landmark_pad_falloff: float = 6.0
+## Extra pad width around a landmark whose pad is sized from its model footprint.
+@export var landmark_pad_margin: float = 1.5
+
+@export_group("Wood Bison Herd")
+## Meadow the herd grazes, southeast of the salt plains and clear of its salt sheet.
+@export var bison_herd_center: Vector2 = Vector2(-14.0, 44.0)
+@export var bison_herd_radius: float = 16.0
+@export var bison_count: int = 8
+@export var bison_scale: Vector2 = Vector2(0.95, 1.15)
+## Low-flying discovery volume over the meadow: radius and half height, in metres.
+@export var bison_discovery_radius: float = 34.0
+@export var bison_discovery_height: float = 7.0
 
 var _rolling := FastNoiseLite.new()
 var _hummocks := FastNoiseLite.new()
 var _species := FastNoiseLite.new()
 var _landmarks: Array[Landmark] = []
-## (x, z, radius, height) of every flattened landmark pad.
+## (x, z, radius, height) of every flattened landmark pad, with the blend width
+## for each pad in `_landmark_pad_falloffs`.
 var _landmark_pads: PackedVector4Array = PackedVector4Array()
+var _landmark_pad_falloffs: PackedFloat32Array = PackedFloat32Array()
+## (x, z, radius, floor height) of every terrain cut-out, with its blend width in
+## `_landmark_pit_falloffs`.
+var _landmark_pits: PackedVector4Array = PackedVector4Array()
+var _landmark_pit_falloffs: PackedFloat32Array = PackedFloat32Array()
+## (x, z, radius) of every water-plane hole, so a dry pit is not flooded.
+var _water_holes: PackedVector3Array = PackedVector3Array()
+## Lowest terrain height the mesh may reach, lowered for any deep cut-out.
+var _terrain_floor: float = 0.0
 var _discovered: Dictionary = {}
 
 func _ready() -> void:
+	_terrain_floor = water_level - 1.6
 	_configure_noise()
 	_configure_landmarks()
 	_build_terrain()
@@ -212,19 +260,71 @@ func _configure_noise() -> void:
 ## Builds the landmark list and samples every pad height from the bare terrain
 ## before any pad is applied, so neighbouring pads never stack their flattening.
 func _configure_landmarks() -> void:
-	_landmarks = [
-		_make_landmark("Wood Buffalo Entrance", "ParkSign", MODEL_PARK_SIGN, park_sign_position, park_sign_yaw_deg, park_sign_scale, 5.0, 0.30, true),
-		_make_landmark("Karst Sinkhole", "KarstSinkhole", MODEL_KARST, karst_position, karst_yaw_deg, karst_scale, 11.0, 0.0, false),
-		_make_landmark("Salt Plains", "SaltPlains", MODEL_SALT_PLAINS, salt_plains_position, salt_plains_yaw_deg, salt_plains_scale, 16.0, 0.40, false),
-		_make_landmark("Peace–Athabasca Delta Tower", "DeltaTower", MODEL_DELTA_TOWER, delta_tower_position, delta_tower_yaw_deg, delta_tower_scale, 6.0, 0.55, true),
-	]
+	var park_sign := _make_landmark("Wood Buffalo Entrance", "ParkSign", MODEL_PARK_SIGN, park_sign_position, park_sign_yaw_deg, park_sign_scale, 5.0, 0.30, true)
+	# The sinkhole is a sunken bowl, so its terrain is cut away below the pit rim
+	# instead of being flattened across it. The pad itself is sized from the model,
+	# which keeps the forest-floor apron flush and the trees off the rim.
+	var karst := _make_landmark("Karst Sinkhole", "KarstSinkhole", MODEL_KARST, karst_position, karst_yaw_deg, karst_scale, 0.0, 0.0, false)
+	karst.pit_radius = 6.0
+	karst.pit_falloff = 3.0
+	karst.pit_depth = 3.5
+	# The salt pan is ~38 m across at this scale, so the pad is sized from the model
+	# to keep the crust flush and the trees clear of the whole sheet.
+	var salt_plains := _make_landmark("Salt Plains", "SaltPlains", MODEL_SALT_PLAINS, salt_plains_position, salt_plains_yaw_deg, salt_plains_scale, 0.0, 0.40, false)
+	salt_plains.pad_falloff = 12.0
+	var delta_tower := _make_landmark("Peace–Athabasca Delta Tower", "DeltaTower", MODEL_DELTA_TOWER, delta_tower_position, delta_tower_yaw_deg, delta_tower_scale, 6.0, 0.55, true)
+	var beaver_dam := _make_landmark("World's Largest Beaver Dam", "BeaverDam", MODEL_BEAVER_DAM, beaver_dam_position, beaver_dam_yaw_deg, beaver_dam_scale, 0.0, beaver_dam_pad_above_water, false)
+	beaver_dam.pad_fixed = true
+	beaver_dam.pad_falloff = 9.0
+	_landmarks = [park_sign, karst, salt_plains, delta_tower, beaver_dam]
+
 	for landmark in _landmarks:
+		if landmark.pad_radius <= 0.0:
+			landmark.pad_radius = _model_footprint_radius(landmark.model_path) * landmark.scale + landmark_pad_margin
 		var ground := _height_at(landmark.position.x, landmark.position.y)
-		landmark.pad_height = maxf(ground, water_level + landmark.pad_above_water)
+		landmark.pad_height = (
+			water_level + landmark.pad_above_water
+			if landmark.pad_fixed
+			else maxf(ground, water_level + landmark.pad_above_water)
+		)
 	for landmark in _landmarks:
 		_landmark_pads.append(Vector4(
 			landmark.position.x, landmark.position.y, landmark.pad_radius, landmark.pad_height
 		))
+		_landmark_pad_falloffs.append(
+			landmark.pad_falloff if landmark.pad_falloff > 0.0 else landmark_pad_falloff
+		)
+		if landmark.pit_depth <= 0.0:
+			continue
+		var floor_height := landmark.pad_height - landmark.pit_depth * landmark.scale
+		_landmark_pits.append(Vector4(
+			landmark.position.x, landmark.position.y, landmark.pit_radius * landmark.scale, floor_height
+		))
+		_landmark_pit_falloffs.append(landmark.pit_falloff * landmark.scale)
+		_terrain_floor = minf(_terrain_floor, floor_height - 0.1)
+		if floor_height < water_level:
+			# The water plane would otherwise flood the pit and hide its pool. The hole
+			# only has to clear the pit mouth: the forest-floor apron hides the rest.
+			_water_holes.append(Vector3(
+				landmark.position.x,
+				landmark.position.y,
+				landmark.pit_radius * landmark.scale + 1.0
+			))
+
+## Distance from a model's origin to the furthest corner of its bounds, so a pad
+## sized from it always covers the whole prop at the landmark's scale.
+func _model_footprint_radius(model_path: String) -> float:
+	var model := _instantiate_model(model_path)
+	if model == null:
+		return 0.0
+	var bounds := _model_bounds(model)
+	model.free()
+	var low := bounds.position
+	var high := bounds.end
+	return maxf(
+		maxf(Vector2(low.x, low.z).length(), Vector2(low.x, high.z).length()),
+		maxf(Vector2(high.x, low.z).length(), Vector2(high.x, high.z).length())
+	)
 
 ## Arguments follow Landmark's fields: name, node name, model, XZ, yaw, scale,
 ## pad radius, pad height above the water line, solid.
@@ -279,11 +379,24 @@ func _height_at(x: float, z: float) -> float:
 	height = lerpf(height, nest_flat, nest_blend)
 
 	# Landmarks sit on level pads so their bases meet the ground without a seam.
-	for pad in _landmark_pads:
-		var pad_blend := 1.0 - smoothstep(pad.z, pad.z + landmark_pad_falloff, (Vector2(x, z) - Vector2(pad.x, pad.y)).length())
+	for i in _landmark_pads.size():
+		var pad := _landmark_pads[i]
+		var pad_blend := 1.0 - smoothstep(
+			pad.z, pad.z + _landmark_pad_falloffs[i], (Vector2(x, z) - Vector2(pad.x, pad.y)).length()
+		)
 		height = lerpf(height, pad.w, pad_blend)
 
-	return clampf(height, water_level - 1.6, max_terrain_height)
+	# Cut-outs drop the ground under a sunken model, so the terrain cannot fill a
+	# pit back in. They are applied last so they win over the pad flattening.
+	for i in _landmark_pits.size():
+		var pit := _landmark_pits[i]
+		var pit_blend := 1.0 - smoothstep(
+			pit.z, pit.z + _landmark_pit_falloffs[i], (Vector2(x, z) - Vector2(pit.x, pit.y)).length()
+		)
+		if pit_blend > 0.0:
+			height = lerpf(height, pit.w, pit_blend)
+
+	return clampf(height, _terrain_floor, max_terrain_height)
 
 ## Distance from a world XZ to the nearest landmark pad edge; negative inside a pad.
 func _landmark_clearance_at(x: float, z: float) -> float:
@@ -383,9 +496,6 @@ func _ground_colour(height: float, normal_y: float, x: float, z: float) -> Color
 	return colour.lightened((facet - 0.5) * 0.07)
 
 func _build_water() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(water_size, water_size)
-
 	var material := StandardMaterial3D.new()
 	material.albedo_color = water_tint
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -395,11 +505,46 @@ func _build_water() -> void:
 
 	var water := MeshInstance3D.new()
 	water.name = "Water"
-	water.mesh = plane
+	water.mesh = _build_water_mesh()
 	water.material_override = material
 	water.position = Vector3(0.0, water_level, 0.0)
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
+
+## Flat water surface as a grid rather than one quad, so it can be holed under any
+## cut-out whose floor sinks below the water line: the karst pit stays dry and its
+## emerald pool is the only water visible in it.
+func _build_water_mesh() -> ArrayMesh:
+	var cells := maxi(water_cells, 4)
+	var step := water_size / float(cells)
+	var half := water_size * 0.5
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	surface.set_normal(Vector3.UP)
+	for iz in cells:
+		for ix in cells:
+			var x0 := -half + ix * step
+			var z0 := -half + iz * step
+			if _water_cell_holed(x0, z0, step):
+				continue
+			var p00 := Vector3(x0, 0.0, z0)
+			var p10 := Vector3(x0 + step, 0.0, z0)
+			var p01 := Vector3(x0, 0.0, z0 + step)
+			var p11 := Vector3(x0 + step, 0.0, z0 + step)
+			for vertex: Vector3 in [p00, p10, p11, p00, p11, p01]:
+				surface.add_vertex(vertex)
+	return surface.commit()
+
+## True when a water cell touches a hole, so the hole always covers the full radius.
+func _water_cell_holed(x0: float, z0: float, step: float) -> bool:
+	for hole: Vector3 in _water_holes:
+		var nearest := Vector2(
+			maxf(absf(x0 + step * 0.5 - hole.x) - step * 0.5, 0.0),
+			maxf(absf(z0 + step * 0.5 - hole.y) - step * 0.5, 0.0)
+		)
+		if nearest.length() < hole.z:
+			return true
+	return false
 
 func _populate() -> void:
 	var rng := RandomNumberGenerator.new()
@@ -410,6 +555,8 @@ func _populate() -> void:
 	_place_driftwood(rng)
 	_place_nest()
 	_place_landmarks()
+	_place_beaver_dam_cattails(rng)
+	_place_bison_herd()
 
 func _place_trees() -> void:
 	var spruce: Array[Transform3D] = []
@@ -579,7 +726,9 @@ func _place_landmark(landmark: Landmark) -> void:
 	var model := _instantiate_model(landmark.model_path)
 	if model == null:
 		return
-	var ground := _height_at(landmark.position.x, landmark.position.y)
+	# The pad is flat at the height sampled before any pad or cut-out was applied, so
+	# the model sits on its clearing rather than on the floor of a sunken pit.
+	var ground := landmark.pad_height
 	var basis := Basis(Vector3.UP, deg_to_rad(landmark.yaw_deg)).scaled(Vector3.ONE * landmark.scale)
 
 	var root := Node3D.new()
@@ -620,28 +769,106 @@ func _add_landmark_collision(landmark: Landmark, model: Node3D, basis: Basis, gr
 func _add_landmark_discovery(landmark: Landmark, ground: float) -> void:
 	var sphere := SphereShape3D.new()
 	sphere.radius = landmark_discovery_radius
+	_add_discovery_area(
+		landmark.node_name + "Discovery",
+		landmark.display_name,
+		Vector3(landmark.position.x, ground + landmark_discovery_height, landmark.position.y),
+		sphere
+	)
+
+## Proximity volume that reports a one-off discovery to the HUD. The bird has to fly
+## into it, so the volume doubles as the "get close enough to notice this" trigger.
+func _add_discovery_area(node_name: String, display_name: String, centre: Vector3, shape: Shape3D) -> void:
 	var collision := CollisionShape3D.new()
 	collision.name = "Shape"
-	collision.shape = sphere
+	collision.shape = shape
 
 	var area := Area3D.new()
-	area.name = landmark.node_name + "Discovery"
+	area.name = node_name
 	area.collision_layer = 0
 	area.collision_mask = 1
-	area.position = Vector3(
-		landmark.position.x, ground + landmark_discovery_height, landmark.position.y
-	)
+	area.position = centre
 	area.add_child(collision)
-	area.body_entered.connect(_on_landmark_body_entered.bind(landmark))
+	area.body_entered.connect(_on_discovery_body_entered.bind(display_name, centre))
 	add_child(area)
 
-func _on_landmark_body_entered(body: Node3D, landmark: Landmark) -> void:
-	if not body is CharacterBody3D or _discovered.has(landmark.display_name):
+func _on_discovery_body_entered(body: Node3D, display_name: String, centre: Vector3) -> void:
+	if not body is CharacterBody3D or _discovered.has(display_name):
 		return
-	_discovered[landmark.display_name] = true
-	landmark_discovered.emit(landmark.display_name, Vector3(
-		landmark.position.x, landmark.pad_height, landmark.position.y
-	))
+	_discovered[display_name] = true
+	landmark_discovered.emit(display_name, centre)
+
+## Reed bed along the beaver dam's impounded shoreline. The scattered cattails are
+## spread over the whole marsh, so the dam gets its own guaranteed ring of reeds.
+func _place_beaver_dam_cattails(rng: RandomNumberGenerator) -> void:
+	if beaver_dam_cattails <= 0:
+		return
+	var dam := _landmark_named("BeaverDam")
+	if dam == null:
+		return
+	var candidates: Array[Transform3D] = []
+	var inner := dam.pad_radius * 0.85
+	var outer := dam.pad_radius + dam.pad_falloff + 4.0
+	for attempt in beaver_dam_cattails * 8:
+		if candidates.size() >= beaver_dam_cattails:
+			break
+		var angle := rng.randf_range(0.0, TAU)
+		var distance := rng.randf_range(inner, outer)
+		var px := dam.position.x + cos(angle) * distance
+		var pz := dam.position.y + sin(angle) * distance
+		var height := _height_at(px, pz)
+		# Reeds stand in the shallows either side of the pond's water line.
+		if height < water_level - 0.45 or height > water_level + 0.2:
+			continue
+		var scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
+		var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * scale)
+		candidates.append(Transform3D(basis, Vector3(px, height - 0.05, pz)))
+	_add_multimesh("BeaverDamCattails", MODEL_CATTAILS, candidates, false)
+
+## Roaming wood bison herd on the meadow beside the salt plains. The herd owns its
+## own wander behaviour; this only hands it the terrain and the clearings to avoid.
+func _place_bison_herd() -> void:
+	if bison_count <= 0:
+		return
+	var herd := WoodBisonHerd.new()
+	herd.name = "WoodBisonHerd"
+	herd.herd_size = bison_count
+	herd.spawn_center = bison_herd_center
+	herd.spawn_radius = bison_herd_radius
+	herd.scale_range = bison_scale
+	herd.water_level = water_level
+	herd.bounds_radius = terrain_size * 0.5 - 8.0
+	herd.height_sampler = _height_at
+	herd.avoid_circles = _bison_avoid_circles()
+	add_child(herd)
+
+	var volume := CylinderShape3D.new()
+	volume.radius = bison_discovery_radius
+	volume.height = bison_discovery_height * 2.0
+	var ground := _height_at(bison_herd_center.x, bison_herd_center.y)
+	_add_discovery_area(
+		"BisonHerdDiscovery",
+		"Wood Bison Herd",
+		Vector3(bison_herd_center.x, ground + bison_discovery_height, bison_herd_center.y),
+		volume
+	)
+
+## Ground the herd must stay off: the salt sheet and the landing shelf around spawn.
+func _bison_avoid_circles() -> PackedVector3Array:
+	var circles := PackedVector3Array()
+	circles.append(Vector3(0.0, 0.0, spawn_flat_radius))
+	var salt_plains := _landmark_named("SaltPlains")
+	if salt_plains != null:
+		circles.append(Vector3(
+			salt_plains.position.x, salt_plains.position.y, salt_plains.pad_radius + landmark_clearance
+		))
+	return circles
+
+func _landmark_named(node_name: String) -> Landmark:
+	for landmark in _landmarks:
+		if landmark.node_name == node_name:
+			return landmark
+	return null
 
 ## Axis-aligned bounds of an instantiated model, in its own local space.
 func _model_bounds(root: Node3D) -> AABB:
