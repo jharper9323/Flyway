@@ -83,6 +83,8 @@ class Landmark:
 	var keepout_half_length: float = 0.0
 	## Bison keepout radius; 0 falls back to pad_radius + landmark_clearance.
 	var bison_avoid_radius: float = 0.0
+	## Extra clearance trees keep beyond this landmark, so its sightline stays open.
+	var tree_clearance: float = 0.0
 	## Local X/Z half extents of the model, used to size the dam's capsule keepout.
 	var half_extents: Vector2 = Vector2.ZERO
 	## Optional terrain cut-out under the model, in model units: the ground drops
@@ -165,17 +167,20 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export_group("Scatter")
 @export var scatter_seed: int = 20241207
 ## Jittered grid spacing for each prop type, in metres.
-@export var tree_spacing: float = 4.5
+@export var tree_spacing: float = 2.6
+@export var meadow_tree_spacing: float = 4.5
 @export var cattail_spacing: float = 2.4
 @export var rock_spacing: float = 9.0
 @export var driftwood_spacing: float = 9.0
 ## Chance a candidate grid cell spawns a prop.
-@export var tree_chance: float = 0.65
+@export var tree_chance: float = 0.85
+@export var meadow_tree_chance: float = 0.7
 @export var cattail_chance: float = 0.35
 @export var rock_chance: float = 0.5
 @export var driftwood_chance: float = 0.6
 ## Hard caps so the vista stays light.
-@export var max_trees: int = 120
+@export var max_trees: int = 720
+@export var max_meadow_trees: int = 300
 @export var max_cattails: int = 420
 @export var max_rocks: int = 22
 @export var max_driftwood: int = 12
@@ -185,9 +190,23 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export var rock_scale: Vector2 = Vector2(0.6, 1.3)
 @export var driftwood_scale: Vector2 = Vector2(0.8, 1.3)
 ## Trees need dry ground this far above the water line.
-@export var tree_min_dryness: float = 0.35
+@export var tree_min_dryness: float = 0.28
+## The outer meadows and river banks are wetter, so their framing trees stand lower.
+@export var wet_tree_min_dryness: float = 0.14
 ## Tall props stay at least this far from the flight corridor.
 @export var tree_corridor_clearance: float = 20.0
+## Forest belts: ridges above this weight, a ring around the Karst Sinkhole
+## clearing, the outer meadow framing the Salt Plains, and the river banks.
+@export var ridge_tree_threshold: float = 0.30
+@export var karst_tree_ring: Vector2 = Vector2(4.0, 22.0)
+@export var salt_plains_tree_ring: Vector2 = Vector2(6.0, 26.0)
+@export var river_bank_band: Vector2 = Vector2(6.0, 22.0)
+## The outer meadow ring that frames the whole basin, eased in from this radius.
+@export var meadow_ring_start: float = 55.0
+@export var meadow_ring_falloff: float = 25.0
+## The forest also keeps clear of the nest mound and the herds' grazing meadows.
+@export var nest_tree_clearance: float = 12.0
+@export var bison_lane_clearance: float = 22.0
 
 @export_group("Landmark")
 ## XZ of the crane nest mound, on the marsh flat just ahead of the spawn.
@@ -328,6 +347,7 @@ func _configure_noise() -> void:
 func _configure_landmarks() -> void:
 	var park_sign := _make_landmark("Wood Buffalo Entrance", "ParkSign", MODEL_PARK_SIGN, park_sign_position, park_sign_yaw_deg, park_sign_scale, 5.0, 0.30, true)
 	park_sign.collision_layer = LAYER_PARK_SIGN
+	park_sign.tree_clearance = 2.0
 	# The sinkhole is a sunken bowl, so its terrain is cut away below the pit rim
 	# instead of being flattened across it. The pad itself is sized from the model,
 	# which keeps the forest-floor apron flush and the trees off the rim.
@@ -341,13 +361,17 @@ func _configure_landmarks() -> void:
 	salt_plains.pad_falloff = 12.0
 	# Let the main herd graze the grassy apron rather than the bare salt crust.
 	salt_plains.bison_avoid_radius = 31.0
+	# Trees frame the sheet from its outer meadow, keeping the pan and its rim open.
+	salt_plains.tree_clearance = 4.0
 	var delta_tower := _make_landmark("Peace–Athabasca Delta Tower", "DeltaTower", MODEL_DELTA_TOWER, delta_tower_position, delta_tower_yaw_deg, delta_tower_scale, 6.0, 0.55, true)
 	delta_tower.collision_layer = LAYER_DELTA_TOWER
+	delta_tower.tree_clearance = 10.0
 	# The dam spans the existing river channel: its own banks meet the shore, so
 	# no pad is flattened and the model is seated at the water line.
 	var beaver_dam := _make_landmark("World's Largest Beaver Dam", "BeaverDam", MODEL_BEAVER_DAM, beaver_dam_position, beaver_dam_yaw_deg, beaver_dam_scale, 0.0, beaver_dam_pad_above_water, false)
 	beaver_dam.flatten = false
 	beaver_dam.pad_fixed = true
+	beaver_dam.tree_clearance = 4.0
 	_landmarks = [park_sign, karst, salt_plains, delta_tower, beaver_dam]
 
 	for landmark in _landmarks:
@@ -441,23 +465,12 @@ func _make_landmark(
 
 ## Terrain height at a world XZ, shared by the mesh, the collider and prop placement.
 func _height_at(x: float, z: float) -> float:
-	var ridge_weight := 0.0
-	var ridge_peak := marsh_floor
-	var wobble := 1.0 + _hummocks.get_noise_2d(x, z) * 0.35
-	for blob in ridges:
-		var distance := Vector2(x - blob.x, z - blob.y).length()
-		if distance < blob.z * wobble:
-			var weight := smoothstep(0.0, 1.0, 1.0 - distance / (blob.z * wobble))
-			if weight > ridge_weight:
-				ridge_weight = weight
-				ridge_peak = blob.w
-
-	var height := lerpf(marsh_floor, ridge_peak, ridge_weight)
+	var ridge := _ridge_sample(x, z)
+	var height := lerpf(marsh_floor, ridge.y, ridge.x)
 	height += _rolling.get_noise_2d(x, z) * marsh_relief
-	height += _hummocks.get_noise_2d(x, z) * hummock_relief * ridge_weight
+	height += _hummocks.get_noise_2d(x, z) * hummock_relief * ridge.x
 
-	var river_x := river_offset + river_amplitude * sin((z + river_phase) * river_frequency)
-	var river_cut := 1.0 - smoothstep(river_width * 0.5, river_width, absf(x - river_x))
+	var river_cut := 1.0 - smoothstep(river_width * 0.5, river_width, absf(x - _river_x_at(z)))
 	height = lerpf(height, water_level - river_depth, river_cut)
 
 	var spawn_blend := 1.0 - smoothstep(spawn_flat_radius * 0.55, spawn_flat_radius, Vector2(x, z).length())
@@ -486,24 +499,54 @@ func _height_at(x: float, z: float) -> float:
 
 	return clampf(height, _terrain_floor, max_terrain_height)
 
+## Ridge weight (0..1) and peak height at a world XZ; the tree scatter reads the
+## weight too, so the forest thickens over the same dry ridges the terrain raises.
+func _ridge_sample(x: float, z: float) -> Vector2:
+	var ridge_weight := 0.0
+	var ridge_peak := marsh_floor
+	var wobble := 1.0 + _hummocks.get_noise_2d(x, z) * 0.35
+	for blob in ridges:
+		var distance := Vector2(x - blob.x, z - blob.y).length()
+		if distance < blob.z * wobble:
+			var weight := smoothstep(0.0, 1.0, 1.0 - distance / (blob.z * wobble))
+			if weight > ridge_weight:
+				ridge_weight = weight
+				ridge_peak = blob.w
+	return Vector2(ridge_weight, ridge_peak)
+
+## Centre line of the winding river channel at a given Z.
+func _river_x_at(z: float) -> float:
+	return river_offset + river_amplitude * sin((z + river_phase) * river_frequency)
+
 ## Distance from a world XZ to the nearest landmark keepout edge; negative inside.
 ## `skip_node_name` lets a prop placed against one landmark ignore that landmark.
 func _landmark_clearance_at(x: float, z: float, skip_node_name: String = "") -> float:
-	var point := Vector2(x, z)
 	var closest := INF
 	for landmark in _landmarks:
 		if landmark.node_name == skip_node_name:
 			continue
-		if landmark.keepout_half_length > 0.0:
-			var yaw := deg_to_rad(landmark.yaw_deg)
-			var axis := Vector2(cos(yaw), -sin(yaw))
-			var start := landmark.position - axis * landmark.keepout_half_length
-			var end := landmark.position + axis * landmark.keepout_half_length
-			var nearest := Geometry2D.get_closest_point_to_segment(point, start, end)
-			closest = minf(closest, point.distance_to(nearest) - landmark.keepout_radius)
-		else:
-			closest = minf(closest, point.distance_to(landmark.position) - landmark.pad_radius)
+		closest = minf(closest, _landmark_clearance_for(landmark, x, z))
 	return closest
+
+## Clearance trees keep from every landmark, including that landmark's own open
+## sightline margin, so the salt sheet, tower and dam stay framed but unobstructed.
+func _tree_clearance_at(x: float, z: float) -> float:
+	var closest := INF
+	for landmark in _landmarks:
+		closest = minf(closest, _landmark_clearance_for(landmark, x, z) - landmark.tree_clearance)
+	return closest
+
+## Distance from a world XZ to one landmark's keepout edge; negative inside.
+func _landmark_clearance_for(landmark: Landmark, x: float, z: float) -> float:
+	var point := Vector2(x, z)
+	if landmark.keepout_half_length > 0.0:
+		var yaw := deg_to_rad(landmark.yaw_deg)
+		var axis := Vector2(cos(yaw), -sin(yaw))
+		var start := landmark.position - axis * landmark.keepout_half_length
+		var end := landmark.position + axis * landmark.keepout_half_length
+		var nearest := Geometry2D.get_closest_point_to_segment(point, start, end)
+		return point.distance_to(nearest) - landmark.keepout_radius
+	return point.distance_to(landmark.position) - landmark.pad_radius
 
 ## Distance from a world XZ to the flight corridor polyline.
 func _corridor_distance(x: float, z: float) -> float:
@@ -673,40 +716,137 @@ func _place_trees() -> void:
 	_add_multimesh("SpruceTrees", MODEL_SPRUCE, spruce, true)
 	_add_multimesh("TamarackTrees", MODEL_TAMARACK, tamarack, true)
 
-## Every accepted tree slot: dry ridge ground, clear of the spawn and flight corridor,
-## with per-instance scale, yaw and a slight lean. Deterministic for a given seed.
+## Every accepted tree slot: the forest belts plus a lighter ring across the outer
+## meadows. Both passes share the same grounding and keepout tests.
 func tree_slots() -> Array[Transform3D]:
+	var slots := _forest_tree_slots()
+	slots.append_array(_meadow_tree_slots())
+	return slots
+
+## Dense forest on the dry ridges, around the Karst Sinkhole clearing, along the
+## outer meadow framing the Salt Plains and on the river banks.
+func _forest_tree_slots() -> Array[Transform3D]:
 	var slots: Array[Transform3D] = []
 	var rng := RandomNumberGenerator.new()
 	rng.seed = scatter_seed
 	var half := terrain_size * 0.5 - tree_spacing
 	var x := -half
-	while x <= half and slots.size() < max_trees:
+	while x <= half:
 		var z := -half
-		while z <= half and slots.size() < max_trees:
+		while z <= half:
 			var px := x + rng.randf_range(-tree_spacing * 0.45, tree_spacing * 0.45)
 			var pz := z + rng.randf_range(-tree_spacing * 0.45, tree_spacing * 0.45)
 			z += tree_spacing
-			if rng.randf() > tree_chance:
+			if rng.randf() > tree_chance or not _in_forest_belt(px, pz):
 				continue
-			var height := _height_at(px, pz)
-			if height < water_level + tree_min_dryness:
+			var ground := _tree_ground(px, pz, _tree_min_dryness_at(px, pz))
+			if is_nan(ground):
 				continue
-			if Vector2(px, pz).length() < spawn_flat_radius + 6.0:
-				continue
-			if _corridor_distance(px, pz) < tree_corridor_clearance:
-				continue
-			if _landmark_clearance_at(px, pz) < landmark_clearance:
-				continue
-			var scale := rng.randf_range(tree_scale.x, tree_scale.y)
-			var basis := Basis.from_euler(Vector3(
-				rng.randf_range(-0.05, 0.05),
-				rng.randf_range(0.0, TAU),
-				rng.randf_range(-0.05, 0.05)
-			)).scaled(Vector3.ONE * scale)
-			slots.append(Transform3D(basis, Vector3(px, height - 0.12, pz)))
+			slots.append(_tree_transform(px, pz, ground, rng))
 		x += tree_spacing
 	return _thin(slots, max_trees, rng)
+
+## A lighter scatter across the outer meadows, so the basin reads as boreal forest
+## all the way into the fog instead of stopping at the ridges.
+func _meadow_tree_slots() -> Array[Transform3D]:
+	var slots: Array[Transform3D] = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = scatter_seed + 17
+	var half := terrain_size * 0.5 - meadow_tree_spacing
+	var x := -half
+	while x <= half:
+		var z := -half
+		while z <= half:
+			var px := x + rng.randf_range(-meadow_tree_spacing * 0.45, meadow_tree_spacing * 0.45)
+			var pz := z + rng.randf_range(-meadow_tree_spacing * 0.45, meadow_tree_spacing * 0.45)
+			z += meadow_tree_spacing
+			var ring := smoothstep(
+				meadow_ring_start,
+				meadow_ring_start + meadow_ring_falloff,
+				Vector2(px, pz).length()
+			)
+			if ring <= 0.0 or rng.randf() > meadow_tree_chance * ring:
+				continue
+			var ground := _tree_ground(px, pz, wet_tree_min_dryness)
+			if is_nan(ground):
+				continue
+			slots.append(_tree_transform(px, pz, ground, rng))
+		x += meadow_tree_spacing
+	return _thin(slots, max_meadow_trees, rng)
+
+## True inside a forest belt: dry ridge ground, the karst rim ring, the Salt Plains
+## outer meadow or the river banks.
+func _in_forest_belt(x: float, z: float) -> bool:
+	if _ridge_sample(x, z).x >= ridge_tree_threshold:
+		return true
+	var point := Vector2(x, z)
+	var karst := _landmark_named("KarstSinkhole")
+	if karst != null:
+		var karst_edge := point.distance_to(karst.position) - karst.pad_radius
+		if karst_edge >= karst_tree_ring.x and karst_edge <= karst_tree_ring.y:
+			return true
+	var salt := _landmark_named("SaltPlains")
+	if salt != null:
+		var salt_edge := point.distance_to(salt.position) - salt.pad_radius
+		if salt_edge >= salt_plains_tree_ring.x and salt_edge <= salt_plains_tree_ring.y:
+			return true
+	var bank := absf(x - _river_x_at(z)) - river_width * 0.5
+	return bank >= river_bank_band.x and bank <= river_bank_band.y
+
+## The outer meadows and river banks are wetter than the dry ridges, so their trees
+## are allowed to stand lower without draining the marsh.
+func _tree_min_dryness_at(x: float, z: float) -> float:
+	if _is_wet_meadow(x, z):
+		return minf(tree_min_dryness, wet_tree_min_dryness)
+	return tree_min_dryness
+
+func _is_wet_meadow(x: float, z: float) -> bool:
+	var point := Vector2(x, z)
+	var salt := _landmark_named("SaltPlains")
+	if salt != null:
+		var salt_edge := point.distance_to(salt.position) - salt.pad_radius
+		if salt_edge >= salt_plains_tree_ring.x and salt_edge <= salt_plains_tree_ring.y:
+			return true
+	var bank := absf(x - _river_x_at(z)) - river_width * 0.5
+	if bank >= river_bank_band.x and bank <= river_bank_band.y:
+		return true
+	return point.length() >= meadow_ring_start
+
+## Ground height for a tree at this spot, or NAN when it is water, a keepout or a
+## cleared sightline (spawn, nest mound, flight corridor, landmarks, bison lanes).
+func _tree_ground(px: float, pz: float, min_dryness: float) -> float:
+	var height := _height_at(px, pz)
+	if height < water_level + min_dryness:
+		return NAN
+	if Vector2(px, pz).length() < spawn_flat_radius + 6.0:
+		return NAN
+	if (Vector2(px, pz) - nest_position).length() < nest_tree_clearance:
+		return NAN
+	if _corridor_distance(px, pz) < tree_corridor_clearance:
+		return NAN
+	if _tree_clearance_at(px, pz) < landmark_clearance:
+		return NAN
+	if _bison_lane_clearance_at(px, pz) < bison_lane_clearance:
+		return NAN
+	return height
+
+func _tree_transform(px: float, pz: float, ground: float, rng: RandomNumberGenerator) -> Transform3D:
+	var scale := rng.randf_range(tree_scale.x, tree_scale.y)
+	var basis := Basis.from_euler(Vector3(
+		rng.randf_range(-0.05, 0.05),
+		rng.randf_range(0.0, TAU),
+		rng.randf_range(-0.05, 0.05)
+	)).scaled(Vector3.ONE * scale)
+	return Transform3D(basis, Vector3(px, ground - 0.12, pz))
+
+## Distance to the nearest bison meadow edge; trees stay out of the grazing lanes.
+func _bison_lane_clearance_at(x: float, z: float) -> float:
+	var point := Vector2(x, z)
+	var total := mini(bison_herd_centers.size(), bison_herd_radii.size())
+	var closest := INF
+	for index in total:
+		closest = minf(closest, point.distance_to(bison_herd_centers[index]) - bison_herd_radii[index])
+	return closest
 
 func _place_cattails(rng: RandomNumberGenerator) -> void:
 	var candidates: Array[Transform3D] = []
