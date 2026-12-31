@@ -45,6 +45,8 @@ const LANDING_PROBE_LENGTH := 24.0
 const LANDING_MAX_HEIGHT := 2.5
 const LANDING_MAX_FALL_SPEED := 8.0
 const LANDING_MAX_SPEED := 18.0
+## Rate at which a landing-flare nose pitch settles back to level after touchdown.
+const PERCH_PITCH_SETTLE_RATE := 3.5
 ## Slow ground locomotion while perched.
 @export_group("Ground")
 @export var ground_walk_speed: float = 3.2
@@ -118,6 +120,12 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 @export var perch_settle_bounce: float = 0.10
 ## How long re-triggering a perch is locked after landing, in seconds.
 @export var perch_lockout: float = 0.5
+## Upward nose pitch (radians) used by the perch swoop flare.
+@export var perch_flare_pitch: float = 0.20
+## Fraction of the approach (0..1) where the flare starts easing in.
+@export var perch_flare_start: float = 0.45
+## Seconds before touchdown that the single braking flap fires.
+@export var perch_braking_flap_time: float = 0.12
 
 @export_group("Camera")
 ## Higher values = slower, laggier camera follow.
@@ -148,6 +156,14 @@ var _approach_start: Vector3 = Vector3.ZERO
 var _approach_target: Vector3 = Vector3.ZERO
 var _approach_start_heading: float = 0.0
 var _approach_target_heading: float = 0.0
+## Elapsed time and total duration of the current perch swoop, driven by the
+## position tween so the flare and braking flap stay in sync with touchdown.
+var _approach_elapsed: float = 0.0
+var _approach_duration: float = 0.0
+## True once the single braking flap has fired for the current approach.
+var _braking_flap_fired: bool = false
+## Nose pitch currently driven by the perch flare.
+var _flare_pitch: float = 0.0
 ## Locks out re-triggering a perch while the approach transition runs and briefly
 ## after touchdown, so the player cannot double-tap into another perch.
 var _perch_approach_locked: bool = false
@@ -279,11 +295,9 @@ func _process(delta: float) -> void:
 
 	_handle_stamina(delta)
 	if state == FlightState.APPROACHING_PERCH:
-		# The Tween drives position; smoothly level the heading to face away from
-		# the perch obstacle while the wings fold into the tucked pose.
-		_heading = lerp_angle(_heading, _approach_target_heading, 1.0 - exp(-8.0 * delta))
-		rotation.y = _heading
-		global_transform.basis = Basis(Vector3.UP, _heading)
+		# The tween drives position; _update_approach drives the flare, the
+		# braking flap and the heading so the swoop reads like a real landing.
+		_update_approach(delta)
 	elif state == FlightState.PERCHED:
 		_update_perched(delta)
 	else:
@@ -474,8 +488,10 @@ func _update_visuals() -> void:
 	if turn_speed > 0.001:
 		bank = max_bank_angle * clampf(_yaw_rate / turn_speed, -1.0, 1.0)
 	bird_model.set_bank(bank)
+	# Folded wings only once perched: during the swoop the bird stays extended
+	# and glides in, then folds flat on touchdown.
 	bird_model.set_flight_state(
-		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, state != FlightState.FLYING
+		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, state == FlightState.PERCHED
 	)
 
 func _update_camera(delta: float) -> void:
@@ -562,11 +578,18 @@ func _approach_perch(perch: PerchPoint) -> void:
 	_approach_target_heading = perch.global_rotation.y
 	_flap_timer = 0.0
 	_climb_effort = 0.0
-	_airspeed = 0.0
+	_airspeed = cruise_speed
 	velocity = Vector3.ZERO
 	_yaw_rate = 0.0
-	# Begin folding the wings during the swoop so they tuck by touchdown.
-	bird_model.set_flight_state(velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, true)
+	# Keep the wings extended through the swoop and glide in; they fold flat on
+	# touchdown. The flare and braking flap are driven by _update_approach.
+	_approach_elapsed = 0.0
+	_approach_duration = maxf(perch_approach_time, 0.01)
+	_braking_flap_fired = false
+	_flare_pitch = 0.0
+	_pitch = 0.0
+	rotation.x = 0.0
+	bird_model.set_flight_state(velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, false)
 	var tween := get_tree().create_tween()
 	tween.set_trans(Tween.TRANS_QUAD)
 	tween.set_ease(Tween.EASE_OUT)
@@ -574,12 +597,63 @@ func _approach_perch(perch: PerchPoint) -> void:
 	tween.tween_callback(_on_approach_finished)
 	_approach_tween = tween
 
+## Drives the final perch swoop: eases the heading, applies the upward nose
+## flare, keeps the bird gliding visually, and fires one braking flap right
+## before touchdown. The position tween still owns the movement.
+func _update_approach(delta: float) -> void:
+	_approach_elapsed = minf(_approach_elapsed + delta, _approach_duration)
+	var progress := _approach_elapsed / maxf(_approach_duration, 0.001)
+
+	_heading = lerp_angle(_heading, _approach_target_heading, 1.0 - exp(-8.0 * delta))
+	rotation.y = _heading
+
+	# Gentle upward flare: ease in partway through the swoop and hold the nose
+	# up through the last stretch so the bird arrives slow and controlled.
+	var flare_start := clampf(perch_flare_start, 0.0, 0.9)
+	var flare := 0.0
+	if progress >= flare_start:
+		var local := clampf(
+			(progress - flare_start) / maxf(0.001, 1.0 - flare_start), 0.0, 1.0
+		)
+		flare = local * local * (3.0 - 2.0 * local)
+	_flare_pitch = perch_flare_pitch * flare
+	_pitch = _flare_pitch
+	rotation.x = _pitch
+
+	# Keep airspeed/glide running so the swoop looks and sounds like flight;
+	# the position tween still drives the descent.
+	_handle_airspeed(delta)
+	_handle_glide(delta)
+
+	# One soft braking flap in the final moments before touchdown.
+	var flap_delay := clampf(
+		minf(perch_braking_flap_time, _approach_duration * 0.5), 0.0, _approach_duration
+	)
+	if not _braking_flap_fired and _approach_duration - _approach_elapsed <= flap_delay:
+		_fire_braking_flap()
+
+## Fires the single soft braking flap allowed per perch approach. The visual
+## burst comes from BirdModel; no full spacebar impulse is added because the
+## swoop tween already controls the descent.
+func _fire_braking_flap() -> void:
+	_braking_flap_fired = true
+	_flap_timer = FLAP_COOLDOWN
+	bird_model.flap()
+	flight_audio.play_flap()
+
 func _on_approach_finished() -> void:
 	_approach_tween = null
+	_approach_elapsed = _approach_duration
+	if not _braking_flap_fired:
+		_fire_braking_flap()
 	state = FlightState.PERCHED
 	_heading = _approach_target_heading
 	rotation.y = _heading
-	global_transform.basis = Basis(Vector3.UP, _heading)
+	# Hold the flare for a frame, then let _update_perched ease it back to
+	# level while the wings fold and the body settles.
+	_pitch = _flare_pitch
+	rotation.x = _pitch
+	global_transform.basis = Basis(Vector3.UP, _heading) * Basis(Vector3.RIGHT, _pitch)
 	velocity = Vector3.ZERO
 	_airspeed = 0.0
 	_yaw_rate = 0.0
@@ -590,6 +664,8 @@ func _on_approach_finished() -> void:
 	_land_cooldown = perch_lockout
 	global_position = _approach_target
 	_ground_point = _approach_target
+	_approach_duration = 0.0
+	_approach_elapsed = 0.0
 	# Soft settle bounce: dip slightly then settle onto the perch surface.
 	var bounce := get_tree().create_tween()
 	bounce.set_trans(Tween.TRANS_QUAD)
@@ -605,6 +681,12 @@ func _cancel_approach_and_takeoff() -> void:
 	if _approach_tween != null:
 		_approach_tween.kill()
 		_approach_tween = null
+	_approach_elapsed = 0.0
+	_approach_duration = 0.0
+	_braking_flap_fired = false
+	_flare_pitch = 0.0
+	_pitch = 0.0
+	rotation.x = 0.0
 	state = FlightState.FLYING
 	_perch = null
 	_land_cooldown = 0.4
@@ -620,7 +702,14 @@ func _cancel_approach_and_takeoff() -> void:
 	flight_audio.play_flap()
 	took_off.emit()
 
+## True while the bird is settled on a perch or the terrain; companions use
+## this (or the raw state) to switch from trailing to perched behavior.
+func is_perched() -> bool:
+	return state == FlightState.PERCHED
+
 func _update_perched(delta: float) -> void:
+	# Settle any landing-flare nose pitch back to level while folded.
+	_pitch = move_toward(_pitch, 0.0, PERCH_PITCH_SETTLE_RATE * delta)
 	if _perch != null:
 		_update_perch_perch(delta)
 	else:
@@ -635,7 +724,7 @@ func _update_perch_perch(delta: float) -> void:
 	_yaw_rate = 0.0
 	velocity = Vector3.ZERO
 	_hop_velocity = Vector3.ZERO
-	global_transform.basis = Basis(Vector3.UP, _heading)
+	global_transform.basis = Basis(Vector3.UP, _heading) * Basis(Vector3.RIGHT, _pitch)
 
 ## Terrain/nest perch: slow hops and walking with the directional keys.
 func _update_ground_perched(delta: float) -> void:
@@ -686,7 +775,7 @@ func _align_to_ground() -> void:
 	var up := _ground_normal.normalized()
 	if up.y < 0.1:
 		up = Vector3.UP
-	global_transform.basis = Basis.looking_at(forward, up)
+	global_transform.basis = Basis.looking_at(forward, up) * Basis(Vector3.RIGHT, _pitch)
 
 func _forward_from_heading(yaw: float) -> Vector3:
 	return Vector3(-sin(yaw), 0.0, -cos(yaw))

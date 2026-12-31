@@ -27,12 +27,23 @@ radius = 0.5
 
 [node name="BirdPlayer" type="CharacterBody3D" unique_id=1156417237]
 script = ExtResource("1_controller")
+; Polished perch landing: 0.65s swoop, gentle nose flare, one braking flap.
+perch_approach_time = 0.65
+perch_flare_pitch = 0.2
+perch_flare_start = 0.45
+perch_braking_flap_time = 0.12
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1493827614]
 shape = SubResource("SphereShape3D_rdy7m")
 
 [node name="BirdModel" type="Node3D" parent="." unique_id=1745286109]
 script = ExtResource("3_bird_model")
+; Folded perch pose and the subtle idle bob used after touchdown.
+folded_wing_angle = -0.25
+folded_wing_pitch = 1.4
+perch_bob_height = 0.04
+perch_bob_speed = 2.4
+perch_body_pitch = 0.08
 
 [node name="PlaceholderModel" type="Node3D" parent="." unique_id=1206973844]
 
