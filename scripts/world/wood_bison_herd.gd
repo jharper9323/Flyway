@@ -1,15 +1,16 @@
 class_name WoodBisonHerd
 extends Node3D
 
-## Lightweight wood bison herd for the Wood Buffalo salt plains meadow.
+## Lightweight wood bison herd for one of the Wood Buffalo park meadows.
 ##
 ## Every animal is a plain `Node3D` instance of `wood_bison.glb` moved straight onto
 ## the vista terrain: it walks slowly forward, stops now and then to graze, and turns
 ## smoothly away from water, the map edge and any avoided clearing. Nothing here uses
-## physics or animation players, so a dozen animals stay cheap next to the scatter.
+## physics or animation players, and the wander state is stepped a few times a second,
+## so two dozen animals stay cheap next to the scatter.
 ##
 ## The vista owns the terrain, so it hands over a height sampler callable plus the
-## circles the herd should keep out of (the salt sheet, the landing shelf).
+## circles the herd should keep out of (the salt sheet, the landing shelf, landmarks).
 
 const MODEL_PATH: String = "res://assets/models/wood_bison.glb"
 ## Grazing holds position (with a slow drift) until the timer runs out, then walks.
@@ -35,6 +36,9 @@ const WALKING: int = 1
 @export var water_level: float = -0.45
 ## Radius of the playable terrain, so the herd never wanders off the mesh.
 @export var bounds_radius: float = 110.0
+## Wander AI is stepped at this interval instead of every frame, keeping the herd
+## cheap while the slow walk and graze drift still read as continuous.
+@export var ai_interval: float = 0.1
 @export var seed: int = 4127
 ## Terrain height sampler: Callable(x: float, z: float) -> float, set by the vista.
 var height_sampler: Callable = Callable()
@@ -56,20 +60,26 @@ class Bison:
 
 var _animals: Array[Bison] = []
 var _rng := RandomNumberGenerator.new()
+var _ai_accum: float = 0.0
 
 func _ready() -> void:
 	_rng.seed = seed
 	_spawn_herd()
 
 func _process(delta: float) -> void:
+	_ai_accum += delta
+	if _ai_accum < ai_interval:
+		return
+	var step := _ai_accum
+	_ai_accum = 0.0
 	for bison in _animals:
-		bison.timer -= delta
+		bison.timer -= step
 		if bison.timer <= 0.0:
 			_enter_next_state(bison)
 		if bison.state == WALKING:
-			_walk(bison, delta)
+			_walk(bison, step)
 		else:
-			_graze(bison, delta)
+			_graze(bison, step)
 		bison.node.transform = _pose(bison)
 
 func _spawn_herd() -> void:
