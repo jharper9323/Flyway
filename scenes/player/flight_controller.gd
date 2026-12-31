@@ -4,10 +4,11 @@ extends CharacterBody3D
 ## Player bird controller with FLYING and PERCHED states.
 ##
 ## Left/right input yaws the bird and it always flies along its facing direction,
-## so turns swing the whole bird around instead of strafing it sideways; W/S work
-## the throttle. Spacebar flaps climb and spend stamina, gliding sinks along the
-## species' sink curve, and the SpringArm camera eases in behind the new heading.
-## The wing beat itself lives in bird_model.gd.
+## so turns swing the whole bird around instead of strafing it sideways; W/S pitch
+## the nose up (climb) or down (dive/descend). Spacebar flaps climb and spend
+## stamina, and level flight gently loses altitude unless pitched up or flapped.
+## Gliding sinks along the species' sink curve, and the SpringArm camera eases in
+## behind the new heading. The wing beat itself lives in bird_model.gd.
 ##
 ## PERCHED is entered automatically when the bird touches down gently on the
 ## terrain or the crane nest, or with E next to an elevated perch point (the
@@ -44,8 +45,6 @@ const LANDING_PROBE_LENGTH := 24.0
 const LANDING_MAX_HEIGHT := 2.5
 const LANDING_MAX_FALL_SPEED := 8.0
 const LANDING_MAX_SPEED := 18.0
-## Launch velocity and horizontal kick when Space takes off from a perch.
-@export var takeoff_impulse: float = 12.0
 ## Slow ground locomotion while perched.
 @export_group("Ground")
 @export var ground_walk_speed: float = 3.2
@@ -71,10 +70,6 @@ enum FlightState { FLYING, PERCHED }
 @export_group("Airspeed")
 ## Hard cap on airspeed, in units/sec. The species' cruise speed sets the cruise value.
 @export var max_speed: float = 18.0
-## Airspeed with W held, as a multiple of the species' cruise speed.
-@export var boost_speed_scale: float = 1.25
-## Airspeed with S held, as a fraction of the species' cruise speed.
-@export var brake_speed_scale: float = 0.55
 ## How fast airspeed changes, in units/sec^2.
 @export var airspeed_accel: float = 9.0
 ## Glide sink multiplier; higher sinks faster.
@@ -91,8 +86,32 @@ enum FlightState { FLYING, PERCHED }
 ## Peak bank/roll into a full-rate turn, in radians (~29 degrees).
 @export var max_bank_angle: float = 0.5
 
+@export_group("Pitch Control")
+## How fast the nose pitches toward the W/S input, in radians/sec^2.
+## W/Up pitches up (climb), S/Down pitches down (dive/descend).
+@export var pitch_accel: float = 7.0
+## Maximum nose-up pitch when climbing, in radians.
+@export var max_climb_pitch: float = 0.35
+## Maximum nose-down pitch when diving or descending, in radians.
+@export var max_dive_pitch: float = 0.55
+## How strongly pitch converts airspeed into climb or dive, in units/sec.
+@export var pitch_climb_scale: float = 1.0
+## Downward drift applied to vertical speed each second while not flapping,
+## so level flight gently loses altitude unless pitched up or flapped.
+@export var gravity_trim: float = 1.5
+
 @export_group("Stamina")
 @export var max_stamina: float = 100.0
+
+@export_group("Perch & Takeoff")
+## When the active species is the Whooping Crane and a crane nest mound is
+## present in the scene, the bird spawns perched on the nest with folded wings
+## and only takes off when the player presses Flap (Space).
+@export var perch_on_nest: bool = true
+## Height above the nest mound where the bird perches.
+@export var perch_height_offset: float = 1.1
+## Upward impulse when taking off from the nest.
+@export var takeoff_impulse: float = 9.0
 
 @export_group("Camera")
 ## Higher values = slower, laggier camera follow.
@@ -127,6 +146,8 @@ var _camera_yaw: float = 0.0
 var _flap_timer: float = 0.0
 ## 0..1 charge of recent flapping, drives the faster climbing wing beat.
 var _climb_effort: float = 0.0
+## Nose pitch in radians; positive pitches the bird up (climb).
+var _pitch: float = 0.0
 var _camera_target: Vector3 = Vector3.ZERO
 ## Ground probe results while perched.
 var _ground_normal: Vector3 = Vector3.UP
@@ -167,6 +188,9 @@ func _ready() -> void:
 	if gs != null and gs.has_signal("active_species_changed"):
 		gs.active_species_changed.connect(_on_active_species_changed)
 
+	# Wood Buffalo starting flow: the Whooping Crane begins perched on its nest.
+	_setup_perched_start(species)
+
 func _load_active_species() -> BirdSpecies:
 	var gs := _find_game_state()
 	if gs != null and gs.active_species != null:
@@ -198,7 +222,7 @@ func _apply_species(species_data: BirdSpecies) -> void:
 		max_stamina = species_data.max_flap_stamina
 	if species_data.cruise_speed > 0.0:
 		cruise_speed = species_data.cruise_speed
-		max_speed = cruise_speed * boost_speed_scale
+		max_speed = cruise_speed * 1.25
 
 func _process(delta: float) -> void:
 	_flap_timer = maxf(_flap_timer - delta, 0.0)
@@ -223,7 +247,6 @@ func _process(delta: float) -> void:
 		_update_perched(delta)
 	else:
 		_update_flying(delta)
-
 	_update_visuals()
 	_update_camera(delta)
 	_update_perch_prompt()
@@ -233,6 +256,7 @@ func _physics_process(_delta: float) -> void:
 
 func _update_flying(delta: float) -> void:
 	_handle_turning(delta)
+	_handle_pitch(delta)
 	_handle_airspeed(delta)
 	_handle_glide(delta)
 	var fall_speed := velocity.y
@@ -253,13 +277,10 @@ func _handle_airspeed(delta: float) -> void:
 		_airspeed = 0.0
 		return
 
-	var throttle := Input.get_axis("move_back", "move_forward")
-	var target_speed := cruise_speed
-	if throttle > 0.0:
-		target_speed = lerpf(cruise_speed, cruise_speed * boost_speed_scale, throttle)
-	elif throttle < 0.0:
-		target_speed = lerpf(cruise_speed, cruise_speed * brake_speed_scale, -throttle)
-	_airspeed = move_toward(_airspeed, minf(target_speed, max_speed), airspeed_accel * delta)
+	# Airspeed cruises on its own. A dive trades altitude for speed and a climb
+	# bleeds speed back into altitude, so the nose attitude nudges the target.
+	var target_speed := cruise_speed + -sin(rotation.x) * _airspeed * 0.5
+	_airspeed = move_toward(_airspeed, clampf(target_speed, cruise_speed * 0.5, max_speed), airspeed_accel * delta)
 
 	# The bird always flies where it points: no sideways (X) strafing.
 	var forward := _forward_from_heading(_heading)
@@ -270,12 +291,90 @@ func _handle_glide(delta: float) -> void:
 	if state == FlightState.PERCHED:
 		return
 
+	# Species glide sink: gentle descent when flying level with no power.
 	var sink := 1.2
 	if glide_sink_curve != null:
 		# Fast glides sink more steeply; the curve maps airspeed fraction -> sink.
 		var speed_fraction: float = clampf(_airspeed / maxf(cruise_speed, 0.001), 0.0, 1.0)
 		sink = glide_sink_curve.sample(speed_fraction) * glide_sink_multiplier
-	velocity.y = move_toward(velocity.y, -sink, delta * 12.0)
+
+	# Nose-up converts airspeed into a climb; nose-down into a dive/descent.
+	var attitude_vertical := sin(_pitch) * _airspeed * pitch_climb_scale
+	# Gentle gravity pull when not flapping: level flight slowly loses altitude.
+	var gravity_pull := 0.0
+	if _flap_timer <= 0.0:
+		gravity_pull = -gravity_trim
+
+	var target_vertical := attitude_vertical - sink + gravity_pull
+	velocity.y = move_toward(velocity.y, target_vertical, delta * 12.0)
+
+## Pitches the nose up (W/Up) to climb or down (S/Down) to dive/descend.
+func _handle_pitch(delta: float) -> void:
+	if state == FlightState.PERCHED:
+		rotation.x = 0.0
+		_pitch = 0.0
+		return
+
+	var pitch_input := Input.get_axis("move_back", "move_forward")
+	var target_pitch: float
+	if pitch_input > 0.0:
+		target_pitch = pitch_input * max_climb_pitch
+	elif pitch_input < 0.0:
+		target_pitch = pitch_input * max_dive_pitch
+	else:
+		target_pitch = 0.0
+
+	_pitch = move_toward(_pitch, target_pitch, pitch_accel * delta)
+	rotation.x = _pitch
+
+## Wood Buffalo starting flow: parks the Whooping Crane on its nest mound with
+## folded wings so it only takes off when the player presses Flap (Space).
+func _setup_perched_start(species: BirdSpecies) -> void:
+	if not perch_on_nest or species == null or species.species_name != "Whooping Crane":
+		return
+	var nest := _find_nest_mound()
+	if nest == null:
+		return
+	# Drop onto the nest rim so the bird starts at the same height it would
+	# reach by auto-landing instead of floating at an arbitrary offset.
+	var origin := nest.global_position + Vector3.UP * 4.0
+	var query := PhysicsRayQueryParameters3D.create(
+		origin, origin - Vector3.UP * 8.0, GROUND_COLLISION_MASK, [self]
+	)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return
+	state = FlightState.PERCHED
+	_perch = null
+	_ground_normal = hit.normal.normalized()
+	_ground_point = hit.position
+	_heading = nest.rotation.y
+	rotation.y = _heading
+	velocity = Vector3.ZERO
+	_airspeed = 0.0
+	_yaw_rate = 0.0
+	_flap_timer = 0.0
+	_climb_effort = 0.0
+	_hop_velocity = Vector3.ZERO
+	_hop_timer = 0.0
+	_land_cooldown = 0.0
+	global_position = hit.position + _ground_normal * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
+	_align_to_ground()
+	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
+	_camera_yaw = _heading
+	_camera_target = global_position + Basis(Vector3.UP, _camera_yaw) * camera_height_offset
+	spring_arm.global_position = _camera_target
+	spring_arm.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
+
+## Finds the crane nest mound placed by WoodBuffaloVista, if it is in the tree.
+func _find_nest_mound() -> Node3D:
+	var node := get_node_or_null("../CraneNestMound")
+	if node != null:
+		return node as Node3D
+	var tree := get_tree()
+	if tree != null:
+		return tree.root.find_child("CraneNestMound", true, false) as Node3D
+	return null
 
 func _handle_stamina(delta: float) -> void:
 	if state == FlightState.PERCHED:

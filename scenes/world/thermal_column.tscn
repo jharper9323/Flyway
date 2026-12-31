@@ -14,7 +14,7 @@ material = SubResource("ShaderMaterial_itvvn")
 inner_radius = 2.0
 outer_radius = 2.6
 ring_segments = 24
-rings = 8
+rings = 3
 subdivide_width = 0
 subdivide_depth = 0
 
