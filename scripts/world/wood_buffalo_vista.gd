@@ -234,7 +234,7 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export var bison_herd_counts: PackedInt32Array = PackedInt32Array([11, 8, 5])
 @export var bison_scale: Vector2 = Vector2(0.95, 1.15)
 ## Low-flying discovery volume over each herd: radius and half height, in metres.
-@export var bison_discovery_radius: float = 26.0
+@export var bison_discovery_radius: float = 30.0
 @export var bison_discovery_height: float = 7.0
 
 var _rolling := FastNoiseLite.new()
