@@ -27,10 +27,14 @@ const FLAP_RATE := 34.0
 
 ## Wing angle (radians, mirrored per side) held while perched/folded. The
 ## controller passes PERCHED as the grounded flag so the wings fold instead of
-## holding a flat glide pose. Negative = wings tuck downward and back against
-## the torso (natural resting pose); positive folded them into an upward V.
+## holding a flat glide pose. Kept small so the wings rest flat against the
+## flanks with minimal outward roll instead of splaying into an A-frame.
 @export_group("Perch")
-@export var folded_wing_angle: float = -1.15
+@export var folded_wing_angle: float = -0.25
+## How far the folded wings sweep backward along the torso, in radians, so they
+## rest flat against the bird's flanks like a standing crane. Applied as a
+## backward pitch (X) on top of the minimal roll.
+@export var folded_wing_pitch: float = 1.35
 ## Subtle breathing bob height (world units) applied to the body while perched.
 @export var perch_bob_height: float = 0.03
 ## Speed of the perched breathing bob, in radians/sec.
@@ -185,8 +189,13 @@ func _wing_angle() -> float:
 func _apply_wings(angle: float) -> void:
 	for i in _wing_nodes.size():
 		var rest := _wing_rest[i]
-		# Wings lie along X, so a beat is a roll about Z, mirrored per side.
-		_wing_nodes[i].rotation = Vector3(rest.x, rest.y, rest.z + _wing_sides[i] * angle)
+		if _folded:
+			# Perched: sweep the wings back along the torso with minimal outward
+			# roll so they rest flat against the flanks instead of splaying down.
+			_wing_nodes[i].rotation = Vector3(rest.x + folded_wing_pitch, rest.y, rest.z + _wing_sides[i] * angle * 0.35)
+		else:
+			# Wings lie along X, so a beat is a roll about Z, mirrored per side.
+			_wing_nodes[i].rotation = Vector3(rest.x, rest.y, rest.z + _wing_sides[i] * angle)
 
 func _apply_body_pose() -> void:
 	var bob := Vector3.ZERO
