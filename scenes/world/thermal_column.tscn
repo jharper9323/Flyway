@@ -6,14 +6,17 @@
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_itvvn"]
 render_priority = 0
 shader = ExtResource("2_p1tdg")
-shader_parameter/color = Color(0.4, 0.85, 1, 0.55)
-shader_parameter/intensity = 1.5
+shader_parameter/color = Color(0.85, 0.95, 1.0, 0.22)
+shader_parameter/intensity = 0.45
 
-[sub_resource type="CylinderMesh" id="CylinderMesh_5xq2a"]
+[sub_resource type="TorusMesh" id="TorusMesh_5xq2a"]
 material = SubResource("ShaderMaterial_itvvn")
-top_radius = 0.0
-bottom_radius = 1.2
-height = 12.0
+inner_radius = 2.0
+outer_radius = 2.6
+ring_segments = 24
+rings = 1
+subdivide_width = 0
+subdivide_depth = 0
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_uiigh"]
 height = 12.0
