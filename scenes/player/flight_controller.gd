@@ -1,12 +1,20 @@
 class_name BirdPlayer
 extends CharacterBody3D
 
-## Player bird controller.
+## Player bird controller with FLYING and PERCHED states.
+##
 ## Left/right input yaws the bird and it always flies along its facing direction,
 ## so turns swing the whole bird around instead of strafing it sideways; W/S work
 ## the throttle. Spacebar flaps climb and spend stamina, gliding sinks along the
 ## species' sink curve, and the SpringArm camera eases in behind the new heading.
 ## The wing beat itself lives in bird_model.gd.
+##
+## PERCHED is entered automatically when the bird touches down gently on the
+## terrain or the crane nest, or with E next to an elevated perch point (the
+## delta tower roof or the park sign crossbeam). While perched the wings fold,
+## W/S hop and walk slowly, A/D pivot, and Space takes off again. Perched
+## resting regenerates stamina faster than flying, and perches a little faster
+## still.
 
 const FLAP_COOLDOWN := 0.12
 ## Seconds a spacebar flap keeps the wings beating hard (see bird_model.gd).
@@ -14,6 +22,47 @@ const CLIMB_EFFORT_SEC := 0.9
 const STAMINA_PER_FLAP := 6.0
 const STAMINA_REGEN_PER_SEC := 18.0
 const DEFAULT_SPECIES_PATH := "res://data/birds/arctic_tern.tres"
+
+## Collision layers used by the generated vista. Terrain is layer 1, the crane
+## nest is layer 4, the park sign body is layer 8 and the delta tower body is
+## layer 16. The ground probe uses terrain + nest only, so the tall landmark
+## bodies never trigger an accidental auto-landing; the player snaps to those
+## with E instead.
+const LAYER_TERRAIN := 1
+const LAYER_NEST := 4
+const LAYER_PARK_SIGN := 8
+const LAYER_DELTA_TOWER := 16
+const GROUND_COLLISION_MASK := LAYER_TERRAIN | LAYER_NEST
+const FULL_COLLISION_MASK := LAYER_TERRAIN | LAYER_NEST | LAYER_PARK_SIGN | LAYER_DELTA_TOWER
+
+## Player collider radius, matching the SphereShape3D in bird_player.tscn.
+const BIRD_RADIUS := 0.5
+const GROUND_SNAP_OFFSET := 0.03
+## How far below the bird the ground probe reaches, and how close the surface
+## must be before a gentle touchdown counts as a landing.
+const LANDING_PROBE_LENGTH := 24.0
+const LANDING_MAX_HEIGHT := 2.5
+const LANDING_MAX_FALL_SPEED := 8.0
+const LANDING_MAX_SPEED := 18.0
+## Launch velocity and horizontal kick when Space takes off from a perch.
+@export var takeoff_impulse: float = 12.0
+## Slow ground locomotion while perched.
+@export_group("Ground")
+@export var ground_walk_speed: float = 3.2
+@export var ground_back_speed: float = 1.8
+@export var ground_turn_speed: float = 1.2
+@export var ground_accel: float = 8.0
+@export var hop_impulse: float = 2.2
+@export var hop_gravity: float = 14.0
+@export var hop_interval: float = 0.45
+## Distance in metres at which an elevated perch shows the E prompt.
+@export var perch_prompt_radius: float = 18.0
+## Stamina regeneration multipliers: terrain rest and elevated perch rest.
+@export_group("Stamina")
+@export var rest_stamina_multiplier: float = 1.6
+@export var perch_stamina_multiplier: float = 2.6
+
+enum FlightState { FLYING, PERCHED }
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var flight_audio: FlightAudio = $FlightAudio
@@ -56,6 +105,12 @@ const DEFAULT_SPECIES_PATH := "res://data/birds/arctic_tern.tres"
 
 var stamina: float = 100.0
 
+## Current flight state. FLYING is the old flight behavior; PERCHED folds the
+## wings and switches to slow ground locomotion or a stable perch pose.
+var state: FlightState = FlightState.FLYING
+## Elevated perch the bird is snapped to, or null for terrain/nest auto-land.
+var _perch: PerchPoint = null
+
 ## Derived from the active species (see GameState.active_species).
 var glide_sink_curve: Curve
 var flap_impulse: float = 8.0
@@ -66,15 +121,33 @@ var cruise_speed: float = 12.0
 var _airspeed: float = 0.0
 ## Current yaw rate in radians/sec; positive turns left.
 var _yaw_rate: float = 0.0
+## Authoritative heading in radians; the camera and ground movement use this.
+var _heading: float = 0.0
 var _camera_yaw: float = 0.0
 var _flap_timer: float = 0.0
 ## 0..1 charge of recent flapping, drives the faster climbing wing beat.
 var _climb_effort: float = 0.0
 var _camera_target: Vector3 = Vector3.ZERO
-var _is_grounding: bool = false
+## Ground probe results while perched.
+var _ground_normal: Vector3 = Vector3.UP
+var _ground_point: Vector3 = Vector3.ZERO
+## Slow ground speed along the heading while perched on the terrain.
+var _ground_speed: float = 0.0
+## Vertical hop velocity and timer while perched on the terrain.
+var _hop_velocity: Vector3 = Vector3.ZERO
+var _hop_timer: float = 0.0
+## Prevents an auto-land on the frame(s) right after a takeoff.
+var _land_cooldown: float = 0.0
+
+## Last prompt state, so the HUD is only touched when it actually changes.
+var perch_prompt_visible: bool = false
+var perch_prompt_text: String = ""
 
 signal stamina_changed(fraction: float)
 signal landed
+signal perched(perch_name: String)
+signal took_off
+signal perch_prompt_changed(visible: bool, text: String)
 
 func _ready() -> void:
 	var species := _load_active_species()
@@ -82,10 +155,14 @@ func _ready() -> void:
 	bird_model.show_species(species)
 	stamina = max_stamina
 	_airspeed = cruise_speed
-	_camera_yaw = rotation.y
+	_heading = rotation.y
+	_camera_yaw = _heading
 	_camera_target = global_position + Basis(Vector3.UP, _camera_yaw) * camera_height_offset
 	spring_arm.global_position = _camera_target
 	spring_arm.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
+	# The nest and landmark bodies live on their own layers; keep the bird able
+	# to collide with them while flying, but use GROUND_COLLISION_MASK for probes.
+	collision_mask = FULL_COLLISION_MASK
 	var gs := _find_game_state()
 	if gs != null and gs.has_signal("active_species_changed"):
 		gs.active_species_changed.connect(_on_active_species_changed)
@@ -126,36 +203,53 @@ func _apply_species(species_data: BirdSpecies) -> void:
 func _process(delta: float) -> void:
 	_flap_timer = maxf(_flap_timer - delta, 0.0)
 	_climb_effort = maxf(_climb_effort - delta / CLIMB_EFFORT_SEC, 0.0)
+	_land_cooldown = maxf(_land_cooldown - delta, 0.0)
+	_hop_timer = maxf(_hop_timer - delta, 0.0)
 
-	if Input.is_action_just_pressed("flap") and _flap_timer <= 0.0:
+	# Space/Flap takes off from a perch instead of flapping in place.
+	if Input.is_action_just_pressed("flap") and state == FlightState.PERCHED:
+		_try_takeoff()
+	elif Input.is_action_just_pressed("flap") and _flap_timer <= 0.0:
 		_flap()
 
+	# E snaps onto the nearest elevated perch when one is nearby.
+	if Input.is_action_just_pressed("perch"):
+		var perch := _find_near_perch()
+		if perch != null and perch != _perch:
+			_snap_to_perch(perch)
+
 	_handle_stamina(delta)
-	_handle_turning(delta)
-	_handle_airspeed(delta)
-	_handle_glide(delta)
-	move_and_slide()
+	if state == FlightState.PERCHED:
+		_update_perched(delta)
+	else:
+		_update_flying(delta)
+
 	_update_visuals()
 	_update_camera(delta)
-	_check_ground()
+	_update_perch_prompt()
 
 func _physics_process(_delta: float) -> void:
 	flight_audio.set_speed_ratio(clampf(velocity.length() / maxf(cruise_speed, 0.01), 0.0, 1.0))
 
-func _handle_turning(delta: float) -> void:
-	if _is_grounding:
-		_yaw_rate = 0.0
-		velocity = Vector3.ZERO
-		return
+func _update_flying(delta: float) -> void:
+	_handle_turning(delta)
+	_handle_airspeed(delta)
+	_handle_glide(delta)
+	var fall_speed := velocity.y
+	var horizontal_speed := Vector2(velocity.x, velocity.z).length()
+	move_and_slide()
+	_check_ground(fall_speed, horizontal_speed)
 
+func _handle_turning(delta: float) -> void:
 	var turn_input := Input.get_axis("move_left", "move_right")
 	# Positive yaw swings the -Z forward axis toward -X, so the axis is inverted to
 	# keep the right arrow turning the bird to the right on screen.
 	_yaw_rate = move_toward(_yaw_rate, -turn_input * turn_speed, turn_accel * delta)
-	rotation.y = wrapf(rotation.y + _yaw_rate * delta, -PI, PI)
+	_heading = wrapf(_heading + _yaw_rate * delta, -PI, PI)
+	rotation.y = _heading
 
 func _handle_airspeed(delta: float) -> void:
-	if _is_grounding:
+	if state == FlightState.PERCHED:
 		_airspeed = 0.0
 		return
 
@@ -168,15 +262,12 @@ func _handle_airspeed(delta: float) -> void:
 	_airspeed = move_toward(_airspeed, minf(target_speed, max_speed), airspeed_accel * delta)
 
 	# The bird always flies where it points: no sideways (X) strafing.
-	var forward := -global_transform.basis.z
-	forward.y = 0.0
-	if forward.length_squared() > 0.000001:
-		forward = forward.normalized()
+	var forward := _forward_from_heading(_heading)
 	velocity.x = forward.x * _airspeed
 	velocity.z = forward.z * _airspeed
 
 func _handle_glide(delta: float) -> void:
-	if _is_grounding:
+	if state == FlightState.PERCHED:
 		return
 
 	var sink := 1.2
@@ -187,8 +278,12 @@ func _handle_glide(delta: float) -> void:
 	velocity.y = move_toward(velocity.y, -sink, delta * 12.0)
 
 func _handle_stamina(delta: float) -> void:
-	if _is_grounding:
-		stamina = minf(max_stamina, stamina + STAMINA_REGEN_PER_SEC * delta)
+	if state == FlightState.PERCHED:
+		# Resting regenerates noticeably faster; elevated perches a bit faster.
+		var multiplier := rest_stamina_multiplier
+		if _perch != null:
+			multiplier = maxf(perch_stamina_multiplier, _perch.stamina_regen_multiplier)
+		stamina = minf(max_stamina, stamina + STAMINA_REGEN_PER_SEC * multiplier * delta)
 		stamina_changed.emit(stamina / max_stamina)
 		return
 	var spend := 0.0
@@ -209,6 +304,27 @@ func _flap() -> void:
 	_climb_effort = 1.0
 	_animate_wings()
 
+func _try_takeoff() -> void:
+	if stamina <= 0.0:
+		flight_audio.play_flap()
+		return
+	stamina = maxf(0.0, stamina - STAMINA_PER_FLAP * 1.5)
+	_flap_timer = FLAP_COOLDOWN
+	_climb_effort = 1.0
+	_land_cooldown = 0.4
+	_yaw_rate = 0.0
+	state = FlightState.FLYING
+	_perch = null
+	velocity = Vector3.ZERO
+	velocity.y = takeoff_impulse
+	var forward := _forward_from_heading(_heading)
+	velocity.x = forward.x * ground_walk_speed * 0.5
+	velocity.z = forward.z * ground_walk_speed * 0.5
+	_airspeed = maxf(_airspeed, cruise_speed * 0.8)
+	flight_audio.play_flap()
+	bird_model.flap()
+	took_off.emit()
+
 func _animate_wings() -> void:
 	bird_model.flap()
 
@@ -218,23 +334,178 @@ func _update_visuals() -> void:
 		bank = max_bank_angle * clampf(_yaw_rate / turn_speed, -1.0, 1.0)
 	bird_model.set_bank(bank)
 	bird_model.set_flight_state(
-		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, _is_grounding
+		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, state == FlightState.PERCHED
 	)
 
 func _update_camera(delta: float) -> void:
 	# Exponential smoothing of the camera target gives a gentle lag that feels weighty.
-	_camera_yaw = lerp_angle(_camera_yaw, rotation.y, 1.0 - exp(-camera_turn_lag * delta))
+	_camera_yaw = lerp_angle(_camera_yaw, _heading, 1.0 - exp(-camera_turn_lag * delta))
 	var offset := Basis(Vector3.UP, _camera_yaw) * camera_height_offset
-	var blend: float = 1.0 - exp(-(camera_lag if not _is_grounding else camera_ground_lag) * delta)
+	var blend: float = 1.0 - exp(-(camera_lag if state == FlightState.FLYING else camera_ground_lag) * delta)
 	_camera_target = _camera_target.lerp(global_position + offset, blend)
 	spring_arm.global_position = _camera_target
 	spring_arm.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 
-func _check_ground() -> void:
-	if global_position.y <= min_altitude + 0.05:
-		if not _is_grounding:
-			_is_grounding = true
-			velocity = Vector3.ZERO
-			landed.emit()
+## Probes the terrain/nest layers below the bird. Tall landmark bodies are
+## excluded so flying next to a tower/sign never counts as landing on them.
+func _probe_ground() -> Dictionary:
+	var origin := global_position + Vector3.UP * 0.05
+	var end := global_position - Vector3.UP * LANDING_PROBE_LENGTH
+	var query := PhysicsRayQueryParameters3D.create(origin, end, GROUND_COLLISION_MASK, [self])
+	return get_world_3d().direct_space_state.intersect_ray(query)
+
+func _check_ground(pre_fall_speed: float, pre_horizontal_speed: float) -> void:
+	if state != FlightState.FLYING or _land_cooldown > 0.0:
+		return
+	var ground := _probe_ground()
+	if ground.is_empty():
+		return
+	var normal: Vector3 = ground.normal
+	# Only land on surfaces the bird can stand on flat-ish; slopes keep it flying.
+	if normal.y < 0.7:
+		return
+	if global_position.distance_to(ground.position) > LANDING_MAX_HEIGHT:
+		return
+	if pre_fall_speed < -LANDING_MAX_FALL_SPEED:
+		return
+	if pre_horizontal_speed > LANDING_MAX_SPEED:
+		return
+	_land_on_surface(ground.position, normal, null)
+
+func _land_on_surface(surface_point: Vector3, normal: Vector3, perch: PerchPoint) -> void:
+	state = FlightState.PERCHED
+	_perch = perch
+	_ground_normal = normal.normalized()
+	_ground_point = surface_point
+	_heading = rotation.y
+	velocity = Vector3.ZERO
+	_airspeed = 0.0
+	_yaw_rate = 0.0
+	_flap_timer = 0.0
+	_climb_effort = 0.0
+	_hop_velocity = Vector3.ZERO
+	_hop_timer = 0.0
+	_land_cooldown = 0.0
+	global_position = surface_point + _ground_normal * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
+	_align_to_ground()
+	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
+	if perch == null:
+		landed.emit()
 	else:
-		_is_grounding = false
+		perched.emit(perch.display_name)
+
+func _snap_to_perch(perch: PerchPoint) -> void:
+	state = FlightState.PERCHED
+	_perch = perch
+	_ground_normal = Vector3.UP
+	_ground_point = perch.global_position
+	_heading = perch.global_rotation.y
+	velocity = Vector3.ZERO
+	_airspeed = 0.0
+	_yaw_rate = 0.0
+	_flap_timer = 0.0
+	_climb_effort = 0.0
+	_hop_velocity = Vector3.ZERO
+	_hop_timer = 0.0
+	_land_cooldown = 0.0
+	global_position = perch.global_position + Vector3.UP * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
+	rotation.y = _heading
+	global_transform.basis = Basis(Vector3.UP, _heading)
+	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
+	perched.emit(perch.display_name)
+
+func _update_perched(delta: float) -> void:
+	if _perch != null:
+		_update_perch_perch(delta)
+	else:
+		_update_ground_perched(delta)
+
+## Perch pose: hold the bird above the perch and let the player pivot in place.
+func _update_perch_perch(delta: float) -> void:
+	var turn_input := Input.get_axis("move_left", "move_right")
+	if absf(turn_input) > 0.001:
+		_heading = wrapf(_heading - turn_input * ground_turn_speed * delta, -PI, PI)
+		rotation.y = _heading
+	_yaw_rate = 0.0
+	velocity = Vector3.ZERO
+	_hop_velocity = Vector3.ZERO
+	global_transform.basis = Basis(Vector3.UP, _heading)
+
+## Terrain/nest perch: slow hops and walking with the directional keys.
+func _update_ground_perched(delta: float) -> void:
+	var turn_input := Input.get_axis("move_left", "move_right")
+	if absf(turn_input) > 0.001:
+		_heading = wrapf(_heading - turn_input * ground_turn_speed * delta, -PI, PI)
+
+	var forward_input := Input.get_axis("move_back", "move_forward")
+	var target_speed := ground_walk_speed * forward_input
+	if forward_input < 0.0:
+		target_speed = -ground_back_speed * (-forward_input)
+	_ground_speed = move_toward(_ground_speed, target_speed, ground_accel * delta)
+
+	# A short hop every hop_interval while moving makes the ground feel alive
+	# without turning the perch into a sprint.
+	if absf(_ground_speed) > 0.1 and _hop_timer <= 0.0:
+		_hop_velocity.y = hop_impulse
+		_hop_timer = hop_interval
+
+	var forward := _forward_from_heading(_heading)
+	global_position.x += forward.x * _ground_speed * delta
+	global_position.z += forward.z * _ground_speed * delta
+
+	var ground := _probe_ground()
+	if not ground.is_empty():
+		var normal: Vector3 = ground.normal
+		if normal.y > 0.7:
+			_ground_normal = normal.normalized()
+			_ground_point = ground.position
+			var surface_y: float = ground.position.y + _ground_normal.y * BIRD_RADIUS
+			if _hop_velocity.y <= 0.0 and global_position.y <= surface_y + 0.2:
+				global_position.y = surface_y
+				_hop_velocity.y = 0.0
+			else:
+				_hop_velocity.y -= hop_gravity * delta
+				global_position.y += _hop_velocity.y * delta
+				if global_position.y <= surface_y:
+					global_position.y = surface_y
+					_hop_velocity.y = 0.0
+
+	velocity = Vector3(forward.x * _ground_speed, _hop_velocity.y, forward.z * _ground_speed)
+	_align_to_ground()
+
+## Rebuild the bird basis from the heading and the current ground normal so it
+## sits flat on the surface while keeping its facing direction.
+func _align_to_ground() -> void:
+	var forward := _forward_from_heading(_heading)
+	var up := _ground_normal.normalized()
+	if up.y < 0.1:
+		up = Vector3.UP
+	global_transform.basis = Basis.looking_at(forward, up)
+
+func _forward_from_heading(yaw: float) -> Vector3:
+	return Vector3(-sin(yaw), 0.0, -cos(yaw))
+
+func _find_near_perch() -> PerchPoint:
+	var best: PerchPoint = null
+	var best_distance := INF
+	for node in get_tree().get_nodes_in_group("perch_points"):
+		var perch := node as PerchPoint
+		if perch == null:
+			continue
+		var radius := perch.prompt_radius if perch.prompt_radius > 0.0 else perch_prompt_radius
+		var distance := global_position.distance_to(perch.global_position)
+		if distance <= radius and distance < best_distance:
+			best = perch
+			best_distance = distance
+	return best
+
+func _update_perch_prompt() -> void:
+	var perch := _find_near_perch()
+	var visible := perch != null and (state == FlightState.FLYING or perch != _perch)
+	var text := ""
+	if visible:
+		text = "[E] Perch: %s" % perch.display_name
+	if visible != perch_prompt_visible or text != perch_prompt_text:
+		perch_prompt_visible = visible
+		perch_prompt_text = text
+		perch_prompt_changed.emit(visible, text)
