@@ -41,9 +41,18 @@ func _physics_process(delta: float) -> void:
 
 	var push := wind_direction.normalized() * boost_speed * delta
 	for body in _bodies:
-		body.velocity += push
+		if _is_bird(body):
+			# flight_controller rebuilds its velocity from input every frame, which
+			# cancels a velocity-only push, so the current carries the bird instead.
+			body.move_and_collide(push)
+		else:
+			body.velocity += push
 
 	_apply_stamina_relief(delta)
+
+## The player bird is the CharacterBody3D that exposes stamina.
+func _is_bird(body: Node) -> bool:
+	return body.get("stamina") is float
 
 func _apply_stamina_relief(delta: float) -> void:
 	var relief := 1.0 - clampf(stamina_drain_multiplier, 0.0, 1.0)

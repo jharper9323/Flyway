@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://scripts/world/wind_current.gd" id="1_6j2m9"]
 
 [sub_resource type="Shader" id="Shader_h8k3p"]
-code = "shader_type spatial;\nrender_mode cull_disabled, unshaded, depth_draw_never;\nuniform vec4 color : hint_color = vec4(0.25, 0.6, 1.0, 0.35);\nvoid fragment() {\n\tALBEDO = color.rgb;\n\tALPHA = color.a;\n}"
+code = "shader_type spatial;\nrender_mode cull_disabled, unshaded, depth_draw_never;\nuniform vec4 color : source_color = vec4(0.25, 0.6, 1.0, 0.35);\nvoid fragment() {\n\tALBEDO = color.rgb;\n\tALPHA = color.a;\n}"
 
 [sub_resource type="ShaderMaterial" id="VisualMaterial_2nz9q"]
 shader = SubResource("Shader_h8k3p")
