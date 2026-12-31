@@ -115,16 +115,17 @@ func _add_environment() -> void:
 	add_child(environment_node)
 
 	env_resource = Environment.new()
-	env_resource.background_mode = Environment.BACKGROUND_MODE_SKY
+	env_resource.background_mode = Environment.BG_SKY
 	env_resource.fog_enabled = true
 	env_resource.fog_color = fog_color
 	env_resource.fog_depth = 250.0
 	env_resource.fog_depth_begin = 20.0
-	env_resource.fog_depth_curve = Environment.FOG_DEPTH_CURVE_EXPONENTIAL
 
 	sky_material = ProceduralSkyMaterial.new()
 	sky_material.use_sun_direction = true
-	env_resource.sky = sky_material
+	var sky_resource := Sky.new()
+	sky_resource.sky_material = sky_material
+	env_resource.sky = sky_resource
 
 	environment_node.environment = env_resource
 
@@ -143,7 +144,7 @@ func _add_cloud_dome() -> void:
 	cloud_material.shader = _make_shader()
 	cloud_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cloud_material.set_shader_parameter("cloud_density", cloud_density)
-	cloud_material.set_shader_parameter("cloud_color", fog_color.clamped() * 0.9 + Color(0.1, 0.1, 0.1))
+	cloud_material.set_shader_parameter("cloud_color", fog_color.clamp() * 0.9 + Color(0.1, 0.1, 0.1))
 	cloud_dome.material_override = cloud_material
 
 	add_child(cloud_dome)

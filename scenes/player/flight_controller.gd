@@ -54,7 +54,7 @@ func _ready() -> void:
 	_camera_target = global_position + camera_height_offset
 	spring_arm.global_position = _camera_target
 
-func _load_active_species() -> Resource:
+func _load_active_species() -> BirdSpecies:
 	var gs := _find_game_state()
 	if gs != null and gs.active_species != null:
 		return gs.active_species
@@ -66,9 +66,9 @@ func _find_game_state() -> Node:
 		return null
 	return tree.root.get_node_or_null("/root/GameState")
 
-func _apply_species(species_data: Resource) -> void:
+func _apply_species(species_data: BirdSpecies) -> void:
 	if species_data == null:
-		species_data = load(DEFAULT_SPECIES_PATH)
+		species_data = load(DEFAULT_SPECIES_PATH) as BirdSpecies
 	if species_data == null:
 		return
 	# A missing sink curve means "still glides": level glide at low speed.
@@ -90,6 +90,7 @@ func _process(delta: float) -> void:
 
 	_handle_stamina(delta)
 	_handle_input(delta)
+	_handle_glide(delta)
 	move_and_slide()
 	_update_camera(delta)
 	_check_ground()
@@ -108,7 +109,11 @@ func _handle_input(delta: float) -> void:
 		return
 
 	var desired := (forward * -input.y + right * input.x) * steering_speed
-	velocity = velocity.move_toward(desired, steering_speed * 2.0 * delta)
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z).move_toward(
+		Vector3(desired.x, 0.0, desired.z), steering_speed * 2.0 * delta
+	)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
 	if velocity.length() > max_speed:
 		velocity = velocity.normalized() * max_speed
 

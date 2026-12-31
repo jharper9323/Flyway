@@ -2,4 +2,5 @@
 
 [ext_resource type="Script" path="res://scripts/audio/flight_audio.gd" id="1_flight_audio"]
 
-[node name="FlightAudio" type="FlightAudio" unique_id=3391827644]
+[node name="FlightAudio" type="Node" unique_id=3391827644]
+script = ExtResource("1_flight_audio")
