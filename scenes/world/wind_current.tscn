@@ -1,0 +1,28 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/world/wind_current.gd" id="1_6j2m9"]
+
+[sub_resource type="Shader" id="Shader_h8k3p"]
+code = "shader_type spatial;\nrender_mode cull_disabled, unshaded, depth_draw_never;\nuniform vec4 color : hint_color = vec4(0.25, 0.6, 1.0, 0.35);\nvoid fragment() {\n\tALBEDO = color.rgb;\n\tALPHA = color.a;\n}"
+
+[sub_resource type="ShaderMaterial" id="VisualMaterial_2nz9q"]
+shader = SubResource("Shader_h8k3p")
+transparency = 0
+
+[sub_resource type="BoxMesh" id="BoxMesh_7m4w1"]
+size = Vector3(6.0, 6.0, 12.0)
+material = SubResource("VisualMaterial_2nz9q")
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_p9q3v"]
+size = Vector3(6.0, 6.0, 12.0)
+
+[node name="WindCurrent" type="Area3D" unique_id=742918563]
+collision_layer = 2
+collision_mask = 1
+script = ExtResource("1_6j2m9")
+
+[node name="Visual" type="MeshInstance3D" parent="." unique_id=118462903]
+mesh = SubResource("BoxMesh_7m4w1")
+
+[node name="Shape" type="CollisionShape3D" parent="." unique_id=930172465]
+shape = SubResource("BoxShape3D_p9q3v")
