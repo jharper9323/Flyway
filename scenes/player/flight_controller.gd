@@ -61,7 +61,7 @@ const LANDING_MAX_SPEED := 18.0
 @export var rest_stamina_multiplier: float = 1.6
 @export var perch_stamina_multiplier: float = 2.6
 
-enum FlightState { FLYING, PERCHED }
+enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var flight_audio: FlightAudio = $FlightAudio
@@ -112,6 +112,12 @@ enum FlightState { FLYING, PERCHED }
 @export var perch_height_offset: float = 1.1
 ## Upward impulse when taking off from the nest.
 @export var takeoff_impulse: float = 9.0
+## Duration of the smooth swoop-to-perch ease-out transition, in seconds.
+@export var perch_approach_time: float = 0.5
+## Soft settle bounce height (world units) applied when the bird touches down.
+@export var perch_settle_bounce: float = 0.10
+## How long re-triggering a perch is locked after landing, in seconds.
+@export var perch_lockout: float = 0.5
 
 @export_group("Camera")
 ## Higher values = slower, laggier camera follow.
@@ -129,6 +135,15 @@ var stamina: float = 100.0
 var state: FlightState = FlightState.FLYING
 ## Elevated perch the bird is snapped to, or null for terrain/nest auto-land.
 var _perch: PerchPoint = null
+## Tween-driven approach state for the smooth swoop-to-perch transition.
+var _approach_tween: Tween = null
+var _approach_start: Vector3 = Vector3.ZERO
+var _approach_target: Vector3 = Vector3.ZERO
+var _approach_start_heading: float = 0.0
+var _approach_target_heading: float = 0.0
+## Locks out re-triggering a perch while the approach transition runs and briefly
+## after touchdown, so the player cannot double-tap into another perch.
+var _perch_approach_locked: bool = false
 
 ## Derived from the active species (see GameState.active_species).
 var glide_sink_curve: Curve
@@ -230,20 +245,28 @@ func _process(delta: float) -> void:
 	_land_cooldown = maxf(_land_cooldown - delta, 0.0)
 	_hop_timer = maxf(_hop_timer - delta, 0.0)
 
-	# Space/Flap takes off from a perch instead of flapping in place.
+	# Space/Flap takes off from a perch, or aborts an in-progress perch approach.
 	if Input.is_action_just_pressed("flap") and state == FlightState.PERCHED:
 		_try_takeoff()
+	elif Input.is_action_just_pressed("flap") and state == FlightState.APPROACHING_PERCH:
+		_cancel_approach_and_takeoff()
 	elif Input.is_action_just_pressed("flap") and _flap_timer <= 0.0:
 		_flap()
 
-	# E snaps onto the nearest elevated perch when one is nearby.
+	# E swoops onto the nearest elevated perch with a smooth approach transition.
 	if Input.is_action_just_pressed("perch"):
 		var perch := _find_near_perch()
-		if perch != null and perch != _perch:
-			_snap_to_perch(perch)
+		if perch != null and perch != _perch and _land_cooldown <= 0.0:
+			_approach_perch(perch)
 
 	_handle_stamina(delta)
-	if state == FlightState.PERCHED:
+	if state == FlightState.APPROACHING_PERCH:
+		# The Tween drives position; smoothly level the heading to face away from
+		# the perch obstacle while the wings fold into the tucked pose.
+		_heading = lerp_angle(_heading, _approach_target_heading, 1.0 - exp(-8.0 * delta))
+		rotation.y = _heading
+		global_transform.basis = Basis(Vector3.UP, _heading)
+	elif state == FlightState.PERCHED:
 		_update_perched(delta)
 	else:
 		_update_flying(delta)
@@ -433,7 +456,7 @@ func _update_visuals() -> void:
 		bank = max_bank_angle * clampf(_yaw_rate / turn_speed, -1.0, 1.0)
 	bird_model.set_bank(bank)
 	bird_model.set_flight_state(
-		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, state == FlightState.PERCHED
+		velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, state != FlightState.FLYING
 	)
 
 func _update_camera(delta: float) -> void:
@@ -493,12 +516,40 @@ func _land_on_surface(surface_point: Vector3, normal: Vector3, perch: PerchPoint
 	else:
 		perched.emit(perch.display_name)
 
-func _snap_to_perch(perch: PerchPoint) -> void:
-	state = FlightState.PERCHED
+func _approach_perch(perch: PerchPoint) -> void:
+	if _perch_approach_locked or state != FlightState.FLYING:
+		return
+	if _approach_tween != null:
+		_approach_tween.kill()
+		_approach_tween = null
+	state = FlightState.APPROACHING_PERCH
 	_perch = perch
 	_ground_normal = Vector3.UP
 	_ground_point = perch.global_position
-	_heading = perch.global_rotation.y
+	_approach_start = global_position
+	_approach_target = perch.global_position + Vector3.UP * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
+	_approach_start_heading = rotation.y
+	_approach_target_heading = perch.global_rotation.y
+	_flap_timer = 0.0
+	_climb_effort = 0.0
+	_airspeed = 0.0
+	velocity = Vector3.ZERO
+	_yaw_rate = 0.0
+	# Begin folding the wings during the swoop so they tuck by touchdown.
+	bird_model.set_flight_state(velocity.y, _airspeed / maxf(cruise_speed, 0.001), _climb_effort, true)
+	var tween := get_tree().create_tween()
+	tween.set_trans(Tween.TRANS_QUAD)
+	tween.set_ease(Tween.EASE_OUT)
+	tween.tween_property(self, "global_position", _approach_target, perch_approach_time)
+	tween.tween_callback(_on_approach_finished)
+	_approach_tween = tween
+
+func _on_approach_finished() -> void:
+	_approach_tween = null
+	state = FlightState.PERCHED
+	_heading = _approach_target_heading
+	rotation.y = _heading
+	global_transform.basis = Basis(Vector3.UP, _heading)
 	velocity = Vector3.ZERO
 	_airspeed = 0.0
 	_yaw_rate = 0.0
@@ -506,12 +557,38 @@ func _snap_to_perch(perch: PerchPoint) -> void:
 	_climb_effort = 0.0
 	_hop_velocity = Vector3.ZERO
 	_hop_timer = 0.0
-	_land_cooldown = 0.0
-	global_position = perch.global_position + Vector3.UP * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
-	rotation.y = _heading
-	global_transform.basis = Basis(Vector3.UP, _heading)
+	_land_cooldown = perch_lockout
+	global_position = _approach_target
+	_ground_point = _approach_target
+	# Soft settle bounce: dip slightly then settle onto the perch surface.
+	var bounce := get_tree().create_tween()
+	bounce.set_trans(Tween.TRANS_QUAD)
+	bounce.set_ease(Tween.EASE_OUT_IN)
+	bounce.tween_property(self, "global_position", _approach_target + Vector3(0.0, -perch_settle_bounce, 0.0), 0.10)
+	bounce.tween_property(self, "global_position", _approach_target, 0.15)
 	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
-	perched.emit(perch.display_name)
+	perched.emit(_perch.display_name)
+
+## Aborts an in-progress perch approach and takes off cleanly so Space/Flap
+## stays responsive while the bird is swooping toward a perch.
+func _cancel_approach_and_takeoff() -> void:
+	if _approach_tween != null:
+		_approach_tween.kill()
+		_approach_tween = null
+	state = FlightState.FLYING
+	_perch = null
+	_land_cooldown = 0.4
+	_flap_timer = FLAP_COOLDOWN
+	_climb_effort = 1.0
+	velocity = Vector3.ZERO
+	velocity.y = takeoff_impulse
+	var forward := _forward_from_heading(_heading)
+	velocity.x = forward.x * ground_walk_speed * 0.5
+	velocity.z = forward.z * ground_walk_speed * 0.5
+	_airspeed = maxf(_airspeed, cruise_speed * 0.8)
+	bird_model.flap()
+	flight_audio.play_flap()
+	took_off.emit()
 
 func _update_perched(delta: float) -> void:
 	if _perch != null:
