@@ -17,3 +17,4 @@ turn_rate = 1.2
 cruise_speed = 15.0
 model_path = "res://assets/models/whooping_crane.glb"
 model_world_span = 3.4
+stop_names = PackedStringArray("Wood Buffalo National Park", "Platte River Stopover", "Aransas National Wildlife Refuge")

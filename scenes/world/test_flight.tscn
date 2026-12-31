@@ -8,39 +8,48 @@
 [ext_resource type="Script" path="res://scenes/world/goal_ring.gd" id="6_goal"]
 [ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="7_pause"]
 [ext_resource type="PackedScene" path="res://scenes/world/wind_current.tscn" id="8_wind"]
+[ext_resource type="PackedScene" path="res://scenes/world/wood_buffalo_vista.tscn" id="9_vista"]
 
-[sub_resource type="BoxShape3D" id="BoxShape3D_35k3x"]
-size = Vector3(200, 1, 200)
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_wb1"]
+sky_top_color = Color(0.3, 0.52, 0.78, 1)
+sky_horizon_color = Color(0.93, 0.85, 0.7, 1)
+sky_curve = 0.12
+ground_bottom_color = Color(0.28, 0.31, 0.26, 1)
+ground_horizon_color = Color(0.8, 0.74, 0.62, 1)
+ground_curve = 0.05
+sun_angle_max = 20.0
+sun_curve = 0.1
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_whk2x"]
-albedo_color = Color(0.35, 0.55, 0.35, 1)
+[sub_resource type="Sky" id="Sky_wb1"]
+sky_material = SubResource("ProceduralSkyMaterial_wb1")
 
-[sub_resource type="PlaneMesh" id="PlaneMesh_wxphe"]
-size = Vector2(200, 200)
-
-[sub_resource type="Environment" id="Environment_mb501"]
+[sub_resource type="Environment" id="Environment_wb1"]
 background_mode = 2
-ambient_light_source = 2
-ambient_light_color = Color(0.6, 0.75, 1, 1)
-ambient_light_energy = 0.6
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mtk75"]
-albedo_color = Color(0.95, 0.85, 0.6, 1)
-
-[sub_resource type="BoxMesh" id="BoxMesh_ojlbp"]
-size = Vector3(0.9, 0.5, 1.8)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mfywx"]
-albedo_color = Color(0.9, 0.9, 1, 1)
-
-[sub_resource type="BoxMesh" id="BoxMesh_luoc6"]
-size = Vector3(1.4, 0.08, 0.7)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8018a"]
-albedo_color = Color(0.9, 0.9, 1, 1)
-
-[sub_resource type="BoxMesh" id="BoxMesh_l6fws"]
-size = Vector3(1.4, 0.08, 0.7)
+sky = SubResource("Sky_wb1")
+ambient_light_source = 3
+ambient_light_energy = 0.9
+tonemap_mode = 3
+tonemap_white = 6.0
+ssr_enabled = true
+ssr_max_steps = 48
+ssr_fade_in = 0.2
+ssr_fade_out = 2.0
+glow_enabled = true
+glow_intensity = 0.35
+glow_bloom = 0.05
+glow_hdr_threshold = 1.1
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.75, 0.79, 0.84, 1)
+fog_light_energy = 0.9
+fog_sun_scatter = 0.3
+fog_aerial_perspective = 0.5
+fog_sky_affect = 0.15
+fog_height = 1.0
+fog_depth_begin = 70.0
+fog_depth_end = 420.0
+fog_depth_curve = 0.7
+use_debanding = true
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_itvvn"]
 render_priority = 0
@@ -77,21 +86,23 @@ radius = 3.1
 
 [node name="TestFlight" type="Node3D" unique_id=8119997]
 
-[node name="Ground" type="StaticBody3D" parent="." unique_id=673863176]
-collision_mask = 0
-
-[node name="GroundCollision" type="CollisionShape3D" parent="Ground" unique_id=2124570951]
-shape = SubResource("BoxShape3D_35k3x")
-
-[node name="GroundMesh" type="MeshInstance3D" parent="Ground" unique_id=372241264]
-material_override = SubResource("StandardMaterial3D_whk2x")
-mesh = SubResource("PlaneMesh_wxphe")
-
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=353765099]
-transform = Transform3D(0.8660254, 0.35355338, -0.35355338, 0, 0.70710677, 0.70710677, 0.5, -0.6123724, 0.6123724, 0, 0, 0)
+transform = Transform3D(-0.75471, 0.266843, -0.59934, 0, 0.913545, 0.406737, 0.656059, 0.306968, -0.689462, 0, 0, 0)
+light_color = Color(1, 0.93, 0.8, 1)
+light_energy = 1.4
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_normal_bias = 1.5
+shadow_blur = 1.0
+light_angular_distance = 1.2
+directional_shadow_mode = 2
+directional_shadow_blend_splits = true
+directional_shadow_max_distance = 160.0
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1037417796]
-environment = SubResource("Environment_mb501")
+environment = SubResource("Environment_wb1")
+
+[node name="WoodBuffaloVista" parent="." instance=ExtResource("9_vista")]
 
 [node name="Player" type="CharacterBody3D" parent="." unique_id=1156417237 instance=ExtResource("1_xqrj7")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 0)

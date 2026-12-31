@@ -11,7 +11,7 @@ signal stop_advanced(stop_name: String, stop_index: int)
 signal migration_completed
 
 const DEFAULT_SPECIES_PATH: String = "res://data/birds/arctic_tern.tres"
-## Stopovers along the default flyway, visited in order starting at index 0.
+## Fallback flyway, used when the active species does not define its own stopovers.
 const MIGRATION_ROUTE := ["Arctic Tundra", "Coastal Wetlands", "Southern Estuary"]
 
 ## Bird species currently being flown (null until a species is selected).
@@ -44,16 +44,28 @@ func set_active_species(species: BirdSpecies) -> void:
 	if species == null or active_species == species:
 		return
 	active_species = species
+	current_stop_index = clampi(current_stop_index, -1, get_route().size())
 	active_species_changed.emit(active_species)
+	current_stop_index_changed.emit(current_stop_index)
+
+## Stopovers for the active species, or the default route when it defines none.
+func get_route() -> PackedStringArray:
+	var route := PackedStringArray()
+	if active_species != null:
+		route = active_species.stop_names
+	if route.is_empty():
+		route = PackedStringArray(MIGRATION_ROUTE)
+	return route
 
 ## Moves the player's target stopover forward or backward along the flyway.
 func advance_stop() -> void:
-	if current_stop_index >= MIGRATION_ROUTE.size():
+	var route := get_route()
+	if current_stop_index >= route.size():
 		return
 	var reached_index := current_stop_index
 	current_stop_index += 1
 	if reached_index >= 0:
-		stop_advanced.emit(MIGRATION_ROUTE[reached_index], reached_index)
+		stop_advanced.emit(route[reached_index], reached_index)
 	current_stop_index_changed.emit(current_stop_index)
 	if is_migration_complete():
 		_clock_running = false
@@ -79,18 +91,19 @@ func get_migration_time_string() -> String:
 	return "%d:%02d" % [floori(total_sec / 60.0), total_sec % 60]
 
 func get_stop_count() -> int:
-	return MIGRATION_ROUTE.size()
+	return get_route().size()
 
 ## Name of the stopover being approached, for the flight HUD.
 func get_current_stop_name() -> String:
+	var route := get_route()
 	if current_stop_index < 0:
 		return "Departure pending"
-	if current_stop_index >= MIGRATION_ROUTE.size():
+	if current_stop_index >= route.size():
 		return "Migration complete"
-	return MIGRATION_ROUTE[current_stop_index]
+	return route[current_stop_index]
 
 func is_migration_complete() -> bool:
-	return current_stop_index >= MIGRATION_ROUTE.size()
+	return current_stop_index >= get_route().size()
 
 func get_active_species_name() -> String:
 	return active_species.species_name if active_species != null else "Unknown"

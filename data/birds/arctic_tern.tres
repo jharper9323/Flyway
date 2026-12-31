@@ -17,3 +17,4 @@ turn_rate = 1.8
 cruise_speed = 12.0
 model_path = "res://assets/models/arctic_tern.glb"
 model_world_span = 2.4
+stop_names = PackedStringArray("Arctic Tundra", "Coastal Wetlands", "Southern Estuary")
