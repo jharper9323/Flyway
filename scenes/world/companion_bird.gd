@@ -108,6 +108,10 @@ func _process(delta: float) -> void:
 
 	if not _joined:
 		_update_resting(delta)
+		# Resting companions (on the ground, in the sinkhole bowl or on a rim)
+		# hold the same folded pose as a landed bird instead of sitting with
+		# their wings out in the flight pose.
+		_apply_visuals(delta)
 		return
 
 	if _is_player_perched():
@@ -336,7 +340,10 @@ func _apply_visuals(delta: float) -> void:
 	var cruise := 15.0  # Matches the Whooping Crane cruise speed.
 	var speed_fraction := clampf(airspeed / cruise, 0.0, 2.0)
 
-	var landing := _phase == Phase.LANDED
+	var resting := not _joined
+	# Unrecruited birds are perched/resting on the ground or a rim, so they
+	# hold the folded pose too; recruited birds fold when they land.
+	var landing := _phase == Phase.LANDED or resting
 	var circling := _phase == Phase.CIRCLE
 	var descending := _phase == Phase.DESCEND
 
@@ -371,13 +378,13 @@ func _apply_visuals(delta: float) -> void:
 			_wing_nodes[i].rotation = Vector3(rest.x, rest.y, rest.z + side * angle)
 			continue
 
-		# Perched blend: sweep each wing back toward the tail and drop it along
-		# the flank. Both angles are negated per side so the pair stays symmetric,
-		# matching the player crane's folded pose.
+		# Perched blend: the flight pose is the slerp start and the fully folded pose
+		# is the target. The slerp alone interpolates the sweep/drop, so the fold
+		# scales smoothly from 0 to 1 instead of being scaled twice.
 		var flight_basis := Basis.from_euler(Vector3(rest.x, rest.y, rest.z + side * angle))
 		var folded_basis := _wing_rest_basis[i] * Basis(
-			Vector3.UP, -side * FOLDED_WING_SWEEP * _fold_blend
-		) * Basis(Vector3.BACK, -side * FOLDED_WING_DROP * _fold_blend)
+			Vector3.UP, -side * FOLDED_WING_SWEEP
+		) * Basis(Vector3.BACK, -side * FOLDED_WING_DROP)
 		_wing_nodes[i].basis = flight_basis.slerp(folded_basis, _fold_blend)
 
 	if _model != null:
