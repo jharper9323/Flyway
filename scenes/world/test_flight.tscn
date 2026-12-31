@@ -68,19 +68,6 @@ height = 12.0
 height = 12.0
 radius = 3.0
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_goal1"]
-albedo_color = Color(0.55, 1, 0.75, 1)
-emission_enabled = true
-emission = Color(0.35, 1, 0.6, 1)
-emission_energy_multiplier = 2.0
-
-[sub_resource type="TorusMesh" id="TorusMesh_goal1"]
-material = SubResource("StandardMaterial3D_goal1")
-inner_radius = 2.9
-outer_radius = 3.3
-rings = 48
-ring_segments = 16
-
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_goal1"]
 height = 1.0
 radius = 3.1
@@ -153,9 +140,6 @@ collision_layer = 0
 collision_mask = 1
 script = ExtResource("6_goal")
 stop_positions = PackedVector3Array(0, 8, -40, 30, 9, -72, -20, 10, -96)
-
-[node name="Ring" type="MeshInstance3D" parent="GoalRing"]
-mesh = SubResource("TorusMesh_goal1")
 
 [node name="Shape" type="CollisionShape3D" parent="GoalRing"]
 shape = SubResource("CylinderShape3D_goal1")

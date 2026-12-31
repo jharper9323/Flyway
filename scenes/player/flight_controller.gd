@@ -87,6 +87,11 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 @export var turn_accel: float = 7.0
 ## Peak bank/roll into a full-rate turn, in radians (~29 degrees).
 @export var max_bank_angle: float = 0.5
+## How much of the raw turn input feeds the bank, so the torso leans as a turn
+## starts instead of waiting for the yaw rate to build.
+@export var bank_input_lead: float = 0.35
+## How fast the torso bank eases toward its target, per second.
+@export var bank_response: float = 6.0
 
 @export_group("Pitch Control")
 ## How fast the nose pitches toward the W/S input, in radians/sec^2.
@@ -112,8 +117,12 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 @export var perch_on_nest: bool = true
 ## Height above the nest mound where the bird perches.
 @export var perch_height_offset: float = 1.1
-## Upward impulse when taking off from the nest.
+## Upward impulse for the opening hop when taking off from a perch or the nest.
 @export var takeoff_impulse: float = 9.0
+## Seconds the takeoff transition eases forward speed from 0 up to cruise speed.
+@export var takeoff_duration: float = 0.45
+## Seconds the deeper, slower opening power flaps play for after leaving a perch.
+@export var takeoff_wing_beat_time: float = 0.8
 ## Duration of the smooth swoop-to-perch ease-out transition, in seconds.
 @export var perch_approach_time: float = 0.65
 ## Soft settle bounce height (world units) applied when the bird touches down.
@@ -201,6 +210,10 @@ var _hop_velocity: Vector3 = Vector3.ZERO
 var _hop_timer: float = 0.0
 ## Prevents an auto-land on the frame(s) right after a takeoff.
 var _land_cooldown: float = 0.0
+## Seconds left in the takeoff ramp, during which forward speed eases from 0 to cruise.
+var _takeoff_time: float = 0.0
+## Smoothed torso bank, in radians, fed to BirdModel each frame.
+var _bank_angle: float = 0.0
 
 ## Last prompt state, so the HUD is only touched when it actually changes.
 var perch_prompt_visible: bool = false
@@ -277,6 +290,7 @@ func _process(delta: float) -> void:
 	_flap_timer = maxf(_flap_timer - delta, 0.0)
 	_climb_effort = maxf(_climb_effort - delta / CLIMB_EFFORT_SEC, 0.0)
 	_land_cooldown = maxf(_land_cooldown - delta, 0.0)
+	_takeoff_time = maxf(_takeoff_time - delta, 0.0)
 	_hop_timer = maxf(_hop_timer - delta, 0.0)
 
 	# Space/Flap takes off from a perch, or aborts an in-progress perch approach.
@@ -302,7 +316,7 @@ func _process(delta: float) -> void:
 		_update_perched(delta)
 	else:
 		_update_flying(delta)
-	_update_visuals()
+	_update_visuals(delta)
 	_update_camera(delta)
 	_update_perch_prompt()
 
@@ -332,10 +346,18 @@ func _handle_airspeed(delta: float) -> void:
 		_airspeed = 0.0
 		return
 
-	# Airspeed cruises on its own. A dive trades altitude for speed and a climb
-	# bleeds speed back into altitude, so the nose attitude nudges the target.
-	var target_speed := cruise_speed + -sin(rotation.x) * _airspeed * 0.5
-	_airspeed = move_toward(_airspeed, clampf(target_speed, cruise_speed * 0.5, max_speed), airspeed_accel * delta)
+	if _takeoff_time > 0.0:
+		# Leaving a perch: ease forward speed up from a standstill instead of
+		# snapping straight to cruise, so the takeoff reads as a real launch.
+		var progress := 1.0 - _takeoff_time / maxf(takeoff_duration, 0.001)
+		var eased := progress * progress * (3.0 - 2.0 * progress)
+		_airspeed = cruise_speed * eased
+	else:
+		# Airspeed cruises on its own. A dive trades altitude for speed and a climb
+		# bleeds speed back into altitude, so the nose attitude nudges the target.
+		var target_speed := cruise_speed + -sin(rotation.x) * _airspeed * 0.5
+		var clamped := clampf(target_speed, cruise_speed * 0.5, max_speed)
+		_airspeed = move_toward(_airspeed, clamped, airspeed_accel * delta)
 
 	# The bird always flies where it points: no sideways (X) strafing.
 	var forward := _forward_from_heading(_heading)
@@ -356,8 +378,9 @@ func _handle_glide(delta: float) -> void:
 	# Nose-up converts airspeed into a climb; nose-down into a dive/descent.
 	var attitude_vertical := sin(_pitch) * _airspeed * pitch_climb_scale
 	# Gentle gravity pull when not flapping: level flight slowly loses altitude.
+	# The takeoff hop is exempt so the opening power flaps carry it clear of the perch.
 	var gravity_pull := 0.0
-	if _flap_timer <= 0.0:
+	if _flap_timer <= 0.0 and _takeoff_time <= 0.0:
 		gravity_pull = -gravity_trim
 
 	var target_vertical := attitude_vertical - sink + gravity_pull
@@ -413,6 +436,7 @@ func _setup_perched_start(species: BirdSpecies) -> void:
 	_hop_velocity = Vector3.ZERO
 	_hop_timer = 0.0
 	_land_cooldown = 0.0
+	_takeoff_time = 0.0
 	global_position = hit.position + _ground_normal * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
 	_align_to_ground()
 	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
@@ -464,30 +488,41 @@ func _try_takeoff() -> void:
 		flight_audio.play_flap()
 		return
 	stamina = maxf(0.0, stamina - STAMINA_PER_FLAP * 1.5)
-	_flap_timer = FLAP_COOLDOWN
-	_climb_effort = 1.0
-	_land_cooldown = 0.4
 	_yaw_rate = 0.0
 	state = FlightState.FLYING
 	_perch = null
+	_begin_takeoff()
+
+## Starts the grounded takeoff transition: a quick upward hop, the deeper and
+## slower opening power flaps on BirdModel, and a forward speed ramp that eases
+## from 0 up to cruise before normal flight takes over.
+func _begin_takeoff() -> void:
+	_takeoff_time = maxf(takeoff_duration, 0.01)
+	_airspeed = 0.0
+	_flap_timer = 0.0
+	_climb_effort = 0.0
 	velocity = Vector3.ZERO
 	velocity.y = takeoff_impulse
-	var forward := _forward_from_heading(_heading)
-	velocity.x = forward.x * ground_walk_speed * 0.5
-	velocity.z = forward.z * ground_walk_speed * 0.5
-	_airspeed = maxf(_airspeed, cruise_speed * 0.8)
+	# Hold off auto-landing until the ramp has carried the bird clear of the perch.
+	_land_cooldown = maxf(takeoff_duration, takeoff_wing_beat_time) + 0.1
+	bird_model.play_takeoff(takeoff_wing_beat_time)
 	flight_audio.play_flap()
-	bird_model.flap()
 	took_off.emit()
 
 func _animate_wings() -> void:
 	bird_model.flap()
 
-func _update_visuals() -> void:
-	var bank := 0.0
-	if turn_speed > 0.001:
-		bank = max_bank_angle * clampf(_yaw_rate / turn_speed, -1.0, 1.0)
-	bird_model.set_bank(bank)
+func _update_visuals(delta: float) -> void:
+	# Torso bank: mostly proportional to the yaw rate, with a little raw turn
+	# input up front so the bird leans as the turn starts. Eased back to level.
+	var target_bank := 0.0
+	if state != FlightState.PERCHED and turn_speed > 0.001:
+		var rate_ratio := clampf(_yaw_rate / turn_speed, -1.0, 1.0)
+		var input_ratio := -clampf(Input.get_axis("move_left", "move_right"), -1.0, 1.0)
+		var lead := clampf(bank_input_lead, 0.0, 1.0)
+		target_bank = max_bank_angle * clampf(rate_ratio * (1.0 - lead) + input_ratio * lead, -1.0, 1.0)
+	_bank_angle = lerpf(_bank_angle, target_bank, 1.0 - exp(-maxf(bank_response, 0.0) * delta))
+	bird_model.set_bank(_bank_angle)
 	# Folded wings only once perched: during the swoop the bird stays extended
 	# and glides in, then folds flat on touchdown.
 	bird_model.set_flight_state(
@@ -554,6 +589,7 @@ func _land_on_surface(surface_point: Vector3, normal: Vector3, perch: PerchPoint
 	_hop_velocity = Vector3.ZERO
 	_hop_timer = 0.0
 	_land_cooldown = 0.0
+	_takeoff_time = 0.0
 	global_position = surface_point + _ground_normal * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
 	_align_to_ground()
 	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
@@ -581,6 +617,7 @@ func _approach_perch(perch: PerchPoint) -> void:
 	_airspeed = cruise_speed
 	velocity = Vector3.ZERO
 	_yaw_rate = 0.0
+	_takeoff_time = 0.0
 	# Keep the wings extended through the swoop and glide in; they fold flat on
 	# touchdown. The flare and braking flap are driven by _update_approach.
 	_approach_elapsed = 0.0
@@ -662,6 +699,7 @@ func _on_approach_finished() -> void:
 	_hop_velocity = Vector3.ZERO
 	_hop_timer = 0.0
 	_land_cooldown = perch_lockout
+	_takeoff_time = 0.0
 	global_position = _approach_target
 	_ground_point = _approach_target
 	_approach_duration = 0.0
@@ -689,18 +727,7 @@ func _cancel_approach_and_takeoff() -> void:
 	rotation.x = 0.0
 	state = FlightState.FLYING
 	_perch = null
-	_land_cooldown = 0.4
-	_flap_timer = FLAP_COOLDOWN
-	_climb_effort = 1.0
-	velocity = Vector3.ZERO
-	velocity.y = takeoff_impulse
-	var forward := _forward_from_heading(_heading)
-	velocity.x = forward.x * ground_walk_speed * 0.5
-	velocity.z = forward.z * ground_walk_speed * 0.5
-	_airspeed = maxf(_airspeed, cruise_speed * 0.8)
-	bird_model.flap()
-	flight_audio.play_flap()
-	took_off.emit()
+	_begin_takeoff()
 
 ## True while the bird is settled on a perch or the terrain; companions use
 ## this (or the raw state) to switch from trailing to perched behavior.

@@ -1,8 +1,9 @@
 extends Area3D
 
-## Flyway goal ring. Flying through it completes the current leg, which advances
-## GameState to the next stopover; the ring then relocates to that stopover and
-## disables itself once the whole route is flown.
+## Flyway goal gate. Flying through the Area3D completes the current leg, which
+## advances GameState to the next stopover; the gate then relocates to that
+## stopover and disables itself once the whole route is flown. Only the trigger
+## remains: the visible torus mesh is gone, so the gate reads as open sky.
 
 ## Ring position for each stopover, in route order.
 @export var stop_positions: PackedVector3Array = PackedVector3Array()
