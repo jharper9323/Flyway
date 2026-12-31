@@ -439,10 +439,13 @@ func _height_at(x: float, z: float) -> float:
 	return clampf(height, _terrain_floor, max_terrain_height)
 
 ## Distance from a world XZ to the nearest landmark keepout edge; negative inside.
-func _landmark_clearance_at(x: float, z: float) -> float:
+## `skip_node_name` lets a prop placed against one landmark ignore that landmark.
+func _landmark_clearance_at(x: float, z: float, skip_node_name: String = "") -> float:
 	var point := Vector2(x, z)
 	var closest := INF
 	for landmark in _landmarks:
+		if landmark.node_name == skip_node_name:
+			continue
 		if landmark.keepout_half_length > 0.0:
 			var yaw := deg_to_rad(landmark.yaw_deg)
 			var axis := Vector2(cos(yaw), -sin(yaw))
@@ -882,6 +885,8 @@ func _place_beaver_dam_cattails(rng: RandomNumberGenerator) -> void:
 		var height := _height_at(px, pz)
 		# Reeds stand in the shallows either side of the channel's water line.
 		if height < water_level - 0.5 or height > water_level + 0.25:
+			continue
+		if _landmark_clearance_at(px, pz, "BeaverDam") < landmark_clearance:
 			continue
 		var scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
 		var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * scale)
