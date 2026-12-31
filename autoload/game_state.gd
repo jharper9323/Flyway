@@ -7,6 +7,8 @@ signal active_species_changed(species: BirdSpecies)
 signal current_stop_index_changed(index: int)
 
 const DEFAULT_SPECIES_PATH: String = "res://data/birds/arctic_tern.tres"
+## Stopovers along the default flyway, visited in order starting at index 0.
+const MIGRATION_ROUTE := ["Arctic Tundra", "Coastal Wetlands", "Southern Estuary"]
 
 ## Bird species currently being flown (null until a species is selected).
 @export var active_species: BirdSpecies = null
@@ -34,12 +36,38 @@ func set_active_species(species: BirdSpecies) -> void:
 
 ## Moves the player's target stopover forward or backward along the flyway.
 func advance_stop() -> void:
+	if current_stop_index >= MIGRATION_ROUTE.size():
+		return
 	current_stop_index += 1
 	current_stop_index_changed.emit(current_stop_index)
 
 func retreat_stop() -> void:
+	if current_stop_index <= -1:
+		return
 	current_stop_index -= 1
 	current_stop_index_changed.emit(current_stop_index)
+
+## Sends the player back to the first stopover, e.g. after picking a species.
+func reset_stops() -> void:
+	current_stop_index = 0
+	current_stop_index_changed.emit(current_stop_index)
+
+func get_stop_count() -> int:
+	return MIGRATION_ROUTE.size()
+
+## Name of the stopover being approached, for the flight HUD.
+func get_current_stop_name() -> String:
+	if current_stop_index < 0:
+		return "Departure pending"
+	if current_stop_index >= MIGRATION_ROUTE.size():
+		return "Migration complete"
+	return MIGRATION_ROUTE[current_stop_index]
+
+func is_migration_complete() -> bool:
+	return current_stop_index >= MIGRATION_ROUTE.size()
+
+func get_active_species_name() -> String:
+	return active_species.species_name if active_species != null else "Unknown"
 
 ## Adds stamina to the player (e.g. from a thermal updraft), clamped to max.
 func refill_stamina(amount: float) -> void:
