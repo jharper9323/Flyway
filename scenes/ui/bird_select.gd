@@ -37,8 +37,8 @@ func _build_species_button(species: BirdSpecies) -> Button:
 func _describe(species: BirdSpecies) -> String:
 	var lines := PackedStringArray()
 	lines.append(species.species_name)
-	lines.append("Wingspan %.2f m    Cruise %.1f m/s    Turn %.1f    Flap %.1f" % [
-		species.wingspan_m, species.cruise_speed, species.turn_rate, species.flap_impulse,
+	lines.append("Wingspan %.2f m    Cruise %.1f m/s    Turn %.1f    Flap %.1f    Beat %.1f Hz" % [
+		species.wingspan_m, species.cruise_speed, species.turn_rate, species.flap_impulse, species.flap_hz,
 	])
 	lines.append("Stamina %.0f    Glide sink at full speed %.2f" % [
 		species.max_flap_stamina, _sink_at_full_speed(species),

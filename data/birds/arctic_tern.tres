@@ -13,6 +13,7 @@ wingspan_m = 0.66
 max_flap_stamina = 100.0
 glide_sink_curve = SubResource("Curve_n8ygp")
 flap_impulse = 8.0
+flap_hz = 2.4
 turn_rate = 1.8
 cruise_speed = 12.0
 model_path = "res://assets/models/arctic_tern.glb"

@@ -13,6 +13,7 @@ wingspan_m = 2.3
 max_flap_stamina = 120.0
 glide_sink_curve = SubResource("Curve_wcrn1")
 flap_impulse = 6.0
+flap_hz = 1.5
 turn_rate = 1.2
 cruise_speed = 15.0
 model_path = "res://assets/models/whooping_crane.glb"
