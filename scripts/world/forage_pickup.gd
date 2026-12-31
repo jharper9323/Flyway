@@ -12,6 +12,8 @@ extends Area3D
 ## FORAGE_STAMINA_BONUS to max stamina, refills current stamina and increments
 ## forage_count.
 
+const FORAGE_STAMINA_BONUS: float = 5.0
+
 enum Kind { SNAIL, NYMPH, TUBER, FROG }
 
 ## Stable key used by GameState so a forage patch counts only once.
@@ -207,14 +209,14 @@ func _build_snail_cluster() -> ArrayMesh:
 			for s in segments:
 				_add_tri(surface, rows[i][s], rows[i][s + 1], rows[i + 1][s + 1])
 				_add_tri(surface, rows[i][s], rows[i + 1][s + 1], rows[i + 1][s])
-		var last := rows[rings - 1]
+		var last: Array = rows[rings - 1]
 		var center := Vector3.ZERO
 		for point in last:
 			center += point
 		center = center / float(last.size()) + Vector3(0.0, 0.03, 0.0)
 		for s in segments:
 			_add_tri(surface, center, last[s], last[s + 1])
-		var first := rows[0]
+		var first: Array = rows[0]
 		var base := Vector3.ZERO
 		for point in first:
 			base += point
@@ -264,7 +266,7 @@ func _build_tuber_cluster() -> ArrayMesh:
 	var tilts := [Vector3(1.0, 0.0, 0.3), Vector3(-0.7, 0.0, -0.2),
 	              Vector3(0.2, 0.0, 1.0), Vector3(-0.4, 0.0, 0.6)]
 	for i in shoots.size():
-		var offset := shoots[i]
+		var offset: Vector3 = shoots[i]
 		var height := 0.12 + (i % 3) * 0.04
 		_add_shoot(surface, 0.03, height, 6, offset, tilts[i], 0.05)
 	return surface.commit()
