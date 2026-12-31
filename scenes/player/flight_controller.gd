@@ -183,6 +183,7 @@ signal stamina_changed(fraction: float)
 signal landed
 signal perched(perch_name: String)
 signal took_off
+signal flapped
 signal perch_prompt_changed(visible: bool, text: String)
 
 func _ready() -> void:
@@ -417,6 +418,7 @@ func _handle_stamina(delta: float) -> void:
 	stamina_changed.emit(stamina / max_stamina)
 
 func _flap() -> void:
+	flapped.emit()
 	_flap_timer = FLAP_COOLDOWN
 	flight_audio.play_flap()
 	if stamina <= 0.0:
