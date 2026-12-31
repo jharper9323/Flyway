@@ -9,6 +9,8 @@ extends Resource
 ## Per-frame normalized sink rate used while gliding (0.0 = floats, 1.0 = steep dive).
 @export var glide_sink_curve: Curve
 @export var flap_impulse: float = 8.0
+## Wing beats per second for the cruise flap animation; a hummingbird whirs, a crane rows.
+@export var flap_hz: float = 2.2
 @export var turn_rate: float = 1.8
 @export var cruise_speed: float = 12.0
 

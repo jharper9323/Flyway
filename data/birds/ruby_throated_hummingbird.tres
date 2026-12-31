@@ -13,6 +13,7 @@ wingspan_m = 0.12
 max_flap_stamina = 45.0
 glide_sink_curve = SubResource("Curve_rchb1")
 flap_impulse = 12.0
+flap_hz = 6.0
 turn_rate = 3.5
 cruise_speed = 9.0
 model_path = "res://assets/models/ruby_throated_hummingbird.glb"
