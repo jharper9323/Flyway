@@ -113,7 +113,7 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 ## Upward impulse when taking off from the nest.
 @export var takeoff_impulse: float = 9.0
 ## Duration of the smooth swoop-to-perch ease-out transition, in seconds.
-@export var perch_approach_time: float = 0.5
+@export var perch_approach_time: float = 0.65
 ## Soft settle bounce height (world units) applied when the bird touches down.
 @export var perch_settle_bounce: float = 0.10
 ## How long re-triggering a perch is locked after landing, in seconds.
@@ -127,6 +127,13 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 ## How quickly the camera swings in behind the bird's new heading (higher = tighter).
 @export var camera_turn_lag: float = 8.0
 @export var camera_height_offset: Vector3 = Vector3(0.0, 1.6, 3.0)
+## Base SpringArm length with no companions in the flock.
+@export var camera_base_spring_length: float = 3.0
+## Extra camera distance (m) added per joined companion bird so the V-formation
+## stays in frame instead of clipping the bottom edges.
+@export var camera_flock_distance_per_bird: float = 2.2
+## Extra camera height (m) added per joined companion bird.
+@export var camera_flock_height_per_bird: float = 0.7
 
 var stamina: float = 100.0
 
@@ -164,6 +171,10 @@ var _climb_effort: float = 0.0
 ## Nose pitch in radians; positive pitches the bird up (climb).
 var _pitch: float = 0.0
 var _camera_target: Vector3 = Vector3.ZERO
+## Flock auto-zoom state, eased so the camera drifts back/up as companions join.
+var _flock_count: int = 0
+var _flock_spring_length: float = 3.0
+var _flock_height: float = 0.0
 ## Ground probe results while perched.
 var _ground_normal: Vector3 = Vector3.UP
 var _ground_point: Vector3 = Vector3.ZERO
@@ -203,6 +214,9 @@ func _ready() -> void:
 	var gs := _find_game_state()
 	if gs != null and gs.has_signal("active_species_changed"):
 		gs.active_species_changed.connect(_on_active_species_changed)
+	if gs != null and gs.has_signal("flock_joined"):
+		gs.flock_joined.connect(_on_flock_joined)
+	_flock_count = GameState.flock_count
 
 	# Wood Buffalo starting flow: the Whooping Crane begins perched on its nest.
 	_setup_perched_start(species)
@@ -223,6 +237,9 @@ func _on_active_species_changed(species: BirdSpecies) -> void:
 	_apply_species(species)
 	bird_model.show_species(species)
 	stamina = minf(stamina, max_stamina)
+
+func _on_flock_joined(count: int) -> void:
+	_flock_count = count
 
 func _apply_species(species_data: BirdSpecies) -> void:
 	if species_data == null:
@@ -464,9 +481,20 @@ func _update_visuals() -> void:
 func _update_camera(delta: float) -> void:
 	# Exponential smoothing of the camera target gives a gentle lag that feels weighty.
 	_camera_yaw = lerp_angle(_camera_yaw, _heading, 1.0 - exp(-camera_turn_lag * delta))
-	var offset := Basis(Vector3.UP, _camera_yaw) * camera_height_offset
+
+	# Flock auto-zoom: smoothly ease the camera back and slightly higher as
+	# companions join, so the whole V-formation stays in frame.
+	var flock_count := GameState.flock_count
+	var target_spring_length := camera_base_spring_length + flock_count * camera_flock_distance_per_bird
+	var target_flock_height := flock_count * camera_flock_height_per_bird
+	var flock_blend := 1.0 - exp(-camera_lag * delta)
+	_flock_spring_length = lerp(_flock_spring_length, target_spring_length, flock_blend)
+	_flock_height = lerp(_flock_height, target_flock_height, flock_blend)
+
+	var offset := Basis(Vector3.UP, _camera_yaw) * Vector3(0.0, camera_height_offset.y + _flock_height, camera_height_offset.z)
 	var blend: float = 1.0 - exp(-(camera_lag if state == FlightState.FLYING else camera_ground_lag) * delta)
 	_camera_target = _camera_target.lerp(global_position + offset, blend)
+	spring_arm.spring_length = _flock_spring_length
 	spring_arm.global_position = _camera_target
 	spring_arm.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
 
