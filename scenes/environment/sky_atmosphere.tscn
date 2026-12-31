@@ -1,0 +1,8 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/environment/sky_atmosphere.gd" id="1_sky"]
+
+[node name="SkyAtmosphere" type="Node3D" script=ExtResource("1_sky")]
+sun_elevation = 0.4
+cloud_density = 0.6
+fog_color = Color(0.55, 0.7, 0.95, 1.0)
