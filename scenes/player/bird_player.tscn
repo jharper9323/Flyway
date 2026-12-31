@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scenes/player/flight_controller.gd" id="1_controller"]
 [ext_resource type="PackedScene" path="res://scenes/audio/flight_audio.tscn" id="2_flight_audio"]
+[ext_resource type="Script" path="res://scenes/player/bird_model.gd" id="3_bird_model"]
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mtk75"]
 albedo_color = Color(0.95, 0.85, 0.6, 1)
@@ -30,19 +31,24 @@ script = ExtResource("1_controller")
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1493827614]
 shape = SubResource("SphereShape3D_rdy7m")
 
-[node name="Body" type="MeshInstance3D" parent="." unique_id=1674454538]
+[node name="BirdModel" type="Node3D" parent="." unique_id=1745286109]
+script = ExtResource("3_bird_model")
+
+[node name="PlaceholderModel" type="Node3D" parent="." unique_id=1206973844]
+
+[node name="Body" type="MeshInstance3D" parent="PlaceholderModel" unique_id=1674454538]
 material_override = SubResource("StandardMaterial3D_mtk75")
 mesh = SubResource("BoxMesh_ojlbp")
 
-[node name="Wings" type="Node3D" parent="." unique_id=1956466262]
+[node name="Wings" type="Node3D" parent="PlaceholderModel" unique_id=1956466262]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.3)
 
-[node name="WingL" type="MeshInstance3D" parent="Wings" unique_id=2140856125]
+[node name="WingL" type="MeshInstance3D" parent="PlaceholderModel/Wings" unique_id=2140856125]
 transform = Transform3D(0.7071069, 0, -0.70710665, 0, 1, 0, 0.70710665, 0, 0.7071069, -0.35, 0, 0)
 material_override = SubResource("StandardMaterial3D_mfywx")
 mesh = SubResource("BoxMesh_luoc6")
 
-[node name="WingR" type="MeshInstance3D" parent="Wings" unique_id=2125358385]
+[node name="WingR" type="MeshInstance3D" parent="PlaceholderModel/Wings" unique_id=2125358385]
 transform = Transform3D(0.7071069, 0, 0.70710665, 0, 1, 0, -0.70710665, 0, 0.7071069, 0.35, 0, 0)
 material_override = SubResource("StandardMaterial3D_8018a")
 mesh = SubResource("BoxMesh_l6fws")

@@ -8,10 +8,12 @@ point_count = 3
 
 [resource]
 script = ExtResource("1_tp730")
-species_name = "Red-crested Hummingbird"
+species_name = "Ruby-Throated Hummingbird"
 wingspan_m = 0.12
 max_flap_stamina = 45.0
 glide_sink_curve = SubResource("Curve_rchb1")
 flap_impulse = 12.0
 turn_rate = 3.5
 cruise_speed = 9.0
+model_path = "res://assets/models/ruby_throated_hummingbird.glb"
+model_world_span = 1.1

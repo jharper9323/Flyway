@@ -7,7 +7,7 @@ extends Control
 const SPECIES_PATHS := [
 	"res://data/birds/arctic_tern.tres",
 	"res://data/birds/whooping_crane.tres",
-	"res://data/birds/red_crested_hummingbird.tres",
+	"res://data/birds/ruby_throated_hummingbird.tres",
 ]
 const FLIGHT_SCENE_PATH: String = "res://scenes/world/test_flight.tscn"
 

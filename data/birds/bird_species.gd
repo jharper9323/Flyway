@@ -11,3 +11,15 @@ extends Resource
 @export var flap_impulse: float = 8.0
 @export var turn_rate: float = 1.8
 @export var cruise_speed: float = 12.0
+
+@export_group("Model")
+## .glb scene flown for this species. An empty or unloadable path falls back to
+## the Arctic Tern model, then to the player's greybox placeholder.
+@export var model_path: String = ""
+## Wingspan, in world units, the loaded model is uniformly scaled to. This is the
+## per-species size knob: raise it to make the bird larger on screen. Keep the
+## order hummingbird < tern < crane so relative sizes stay readable.
+@export var model_world_span: float = 2.4
+## Extra rotation in degrees applied before scaling, for assets authored with a
+## different forward axis. These models already face -Z (Godot's forward).
+@export var model_rotation_deg: Vector3 = Vector3.ZERO
