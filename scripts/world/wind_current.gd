@@ -1,0 +1,67 @@
+extends Area3D
+
+## Wind current zone: a standalone Area3D that pushes every CharacterBody3D
+## overlapping it along wind_direction at boost_speed, and reduces the
+## player's stamina drain while inside by stamina_drain_multiplier.
+##
+## Drop scenes/world/wind_current.tscn into a level and it works on its own:
+## no project.godot, autoload, or existing scene changes are required.
+
+@export var wind_direction: Vector3 = Vector3(0.0, 0.0, -1.0):
+	set(value):
+		wind_direction = value
+		if wind_direction.length() > 0.0:
+			wind_direction = wind_direction.normalized()
+
+@export var boost_speed: float = 10.0
+## Stamina drain multiplier for the player while inside (1.0 = normal drain,
+## 0.0 = no drain).
+@export var stamina_drain_multiplier: float = 0.5
+
+## CharacterBody3D bodies currently overlapping the zone.
+var _bodies: Array[CharacterBody3D] = []
+
+func _ready() -> void:
+	monitoring = true
+	monitorable = true
+	body_entered.connect(_on_body_entered)
+	body_exited.connect(_on_body_exited)
+
+func _on_body_entered(body: Node3D) -> void:
+	if body is CharacterBody3D:
+		_bodies.append(body)
+
+func _on_body_exited(body: Node3D) -> void:
+	if body is CharacterBody3D:
+		_bodies.erase(body)
+
+func _physics_process(delta: float) -> void:
+	if _bodies.is_empty():
+		return
+
+	var push := wind_direction.normalized() * boost_speed * delta
+	for body in _bodies:
+		body.velocity += push
+
+	_apply_stamina_relief(delta)
+
+func _apply_stamina_relief(delta: float) -> void:
+	var relief := 1.0 - clampf(stamina_drain_multiplier, 0.0, 1.0)
+	if relief <= 0.0:
+		return
+	var bird := _find_bird()
+	if bird == null or not _bodies.has(bird):
+		return
+	# Credit stamina each frame to offset the player's airborne drain while
+	# inside the current. Rate matches flight_controller's regen scale.
+	bird.stamina = clampf(bird.stamina + relief * 18.0 * delta, 0.0, bird.max_stamina)
+	bird.stamina_changed.emit(bird.stamina / bird.max_stamina)
+
+func _find_bird() -> Node:
+	var tree := get_tree()
+	if tree == null:
+		return null
+	var node := tree.root.find_child("Player", true, false)
+	if node == null or not node.get("stamina") is float:
+		return null
+	return node
