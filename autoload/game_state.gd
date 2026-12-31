@@ -20,6 +20,8 @@ const MIGRATION_ROUTE := ["Arctic Tundra", "Coastal Wetlands", "Southern Estuary
 @export var current_stop_index: int = -1
 ## Seconds spent in flight during the current migration run.
 var migration_elapsed_sec: float = 0.0
+## Landmark display names discovered this run (in memory).
+var discovered_landmarks: Array[String] = []
 
 var _clock_running: bool = false
 
@@ -129,6 +131,12 @@ func refill_stamina_to_max() -> void:
 		return
 	bird.set("stamina", max_stamina)
 	bird.stamina_changed.emit(1.0)
+
+func discover_landmark(display_name: String) -> bool:
+	if display_name in discovered_landmarks:
+		return false
+	discovered_landmarks.append(display_name)
+	return true
 
 func _find_bird() -> Node:
 	var tree := get_tree()
