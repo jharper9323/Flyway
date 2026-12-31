@@ -34,6 +34,14 @@ const MODEL_BEAVER_DAM: String = "res://assets/models/beaver_dam.glb"
 ## How far a landmark base sinks into its pad, hiding the seam against the terrain.
 const LANDMARK_GROUND_SINK: float = 0.04
 
+## Collision layers for generated surfaces. Terrain is the default layer 1, the
+## crane nest is layer 4, and the two tall landmark bodies use layers 8/16 so
+## BirdPlayer can collide with them while keeping them out of its ground probe
+## (which uses terrain + nest only and relies on E for elevated perches).
+const LAYER_NEST := 4
+const LAYER_PARK_SIGN := 8
+const LAYER_DELTA_TOWER := 16
+
 ## One sightseeing landmark: which model stands where, how big it is, and whether
 ## it is solid enough to collide with.
 class Landmark:
@@ -73,6 +81,8 @@ class Landmark:
 	var pit_depth: float = 0.0
 	## Solid landmarks get a box collider so the bird cannot fly through them.
 	var solid: bool
+	## Layer for the solid body; 0 means no collider.
+	var collision_layer: int = 0
 	## Terrain height of the pad, sampled once the vista is configured.
 	var pad_height: float = 0.0
 
@@ -259,6 +269,7 @@ func _ready() -> void:
 	_terrain_floor = water_level - 1.6
 	_configure_noise()
 	_configure_landmarks()
+	_create_perches()
 	_build_terrain()
 	_build_water()
 	_populate()
@@ -281,6 +292,7 @@ func _configure_noise() -> void:
 ## before any pad is applied, so neighbouring pads never stack their flattening.
 func _configure_landmarks() -> void:
 	var park_sign := _make_landmark("Wood Buffalo Entrance", "ParkSign", MODEL_PARK_SIGN, park_sign_position, park_sign_yaw_deg, park_sign_scale, 5.0, 0.30, true)
+	park_sign.collision_layer = LAYER_PARK_SIGN
 	# The sinkhole is a sunken bowl, so its terrain is cut away below the pit rim
 	# instead of being flattened across it. The pad itself is sized from the model,
 	# which keeps the forest-floor apron flush and the trees off the rim.
@@ -295,6 +307,7 @@ func _configure_landmarks() -> void:
 	# Let the main herd graze the grassy apron rather than the bare salt crust.
 	salt_plains.bison_avoid_radius = 31.0
 	var delta_tower := _make_landmark("Peace–Athabasca Delta Tower", "DeltaTower", MODEL_DELTA_TOWER, delta_tower_position, delta_tower_yaw_deg, delta_tower_scale, 6.0, 0.55, true)
+	delta_tower.collision_layer = LAYER_DELTA_TOWER
 	# The dam spans the existing river channel: its own banks meet the shore, so
 	# no pad is flattened and the model is seated at the water line.
 	var beaver_dam := _make_landmark("World's Largest Beaver Dam", "BeaverDam", MODEL_BEAVER_DAM, beaver_dam_position, beaver_dam_yaw_deg, beaver_dam_scale, 0.0, beaver_dam_pad_above_water, false)
@@ -762,11 +775,76 @@ func _place_nest() -> void:
 		return
 	model.name = "CraneNestMound"
 	var height := _height_at(nest_position.x, nest_position.y)
+	var base_y := height - 0.08
+	var top_y := base_y + 0.82 * nest_scale
+	_add_nest_collider(base_y, top_y, 1.8 * nest_scale, nest_position.x, nest_position.y)
 	model.transform = Transform3D(
 		Basis(Vector3.UP, deg_to_rad(nest_yaw_deg)).scaled(Vector3.ONE * nest_scale),
-		Vector3(nest_position.x, height - 0.08, nest_position.y)
+		Vector3(nest_position.x, base_y, nest_position.y)
 	)
 	add_child(model)
+
+## Static cylinder matching the nest mound's visible rim so birds can land on it.
+## The base is sunk slightly below the pad, same as the model.
+func _add_nest_collider(base_y: float, top_y: float, radius: float, center_x: float, center_z: float) -> void:
+	var body := StaticBody3D.new()
+	body.name = "CraneNestCollider"
+	body.position = Vector3(center_x, 0.0, center_z)
+	body.collision_layer = LAYER_NEST
+	body.collision_mask = 0
+	add_child(body)
+	var shape := CylinderShape3D.new()
+	shape.radius = radius
+	shape.height = top_y - base_y
+	var shape_node := CollisionShape3D.new()
+	shape_node.shape = shape
+	shape_node.position.y = (base_y + top_y) * 0.5
+	body.add_child(shape_node)
+
+## Perch points are data-only nodes whose origin sits on the perch surface.
+## The delta tower roof is flat at local y 8.45 and the park sign crossbeam top
+## is flat at local y 2.02 in the authored GLBs; both are scaled by their
+## landmark scale and placed on the sampled pad height.
+func _create_perches() -> void:
+	var delta := _landmark_named("DeltaTower")
+	if delta != null:
+		var surface_y := delta.pad_height - LANDMARK_GROUND_SINK + 8.45 * delta.scale + 0.02
+		_add_perch(
+			"Delta Tower",
+			Vector3(delta.position.x, surface_y, delta.position.y),
+			deg_to_rad(delta.yaw_deg),
+			22.0,
+			2.6
+		)
+	var sign := _landmark_named("ParkSign")
+	if sign != null:
+		# The crossbeam runs along the sign's local X, so turn the bird 90 degrees
+		# to face along the beam when it perches.
+		var surface_y := sign.pad_height - LANDMARK_GROUND_SINK + 2.02 * sign.scale + 0.02
+		_add_perch(
+			"Park Sign",
+			Vector3(sign.position.x, surface_y, sign.position.y),
+			deg_to_rad(sign.yaw_deg + 90.0),
+			16.0,
+			2.6
+		)
+
+func _add_perch(
+	display_name: String,
+	position: Vector3,
+	yaw_rad: float,
+	prompt_radius: float,
+	stamina_multiplier: float
+) -> void:
+	var perch := PerchPoint.new()
+	perch.name = "Perch_%s" % display_name.replace(" ", "_")
+	perch.display_name = display_name
+	perch.position = position
+	perch.rotation.y = yaw_rad
+	perch.prompt_radius = prompt_radius
+	perch.stamina_regen_multiplier = stamina_multiplier
+	perch.add_to_group("perch_points")
+	add_child(perch)
 
 ## Places each sightseeing landmark on its flat pad, with a box collider for the
 ## solid ones and a proximity area that reports the discovery to the HUD.
@@ -791,12 +869,18 @@ func _place_landmark(landmark: Landmark) -> void:
 	add_child(root)
 
 	if landmark.solid:
-		_add_landmark_collision(landmark, model, basis, ground)
+		_add_landmark_collision(landmark, model, basis, ground, landmark.collision_layer)
 	_add_landmark_discovery(landmark, ground)
 
 ## Solid landmarks get one box around the model's bounds, in world space, so the
 ## bird bumps into the sign and tower instead of flying through them.
-func _add_landmark_collision(landmark: Landmark, model: Node3D, basis: Basis, ground: float) -> void:
+func _add_landmark_collision(
+	landmark: Landmark,
+	model: Node3D,
+	basis: Basis,
+	ground: float,
+	collision_layer: int
+) -> void:
 	var bounds := _model_bounds(model)
 	if bounds.size.is_zero_approx():
 		return
@@ -809,6 +893,8 @@ func _add_landmark_collision(landmark: Landmark, model: Node3D, basis: Basis, gr
 
 	var body := StaticBody3D.new()
 	body.name = landmark.node_name + "Body"
+	body.collision_layer = collision_layer
+	body.collision_mask = 0
 	body.add_child(collision)
 	body.transform = Transform3D(
 		Basis(Vector3.UP, deg_to_rad(landmark.yaw_deg)),

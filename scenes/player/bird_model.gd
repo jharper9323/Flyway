@@ -25,6 +25,12 @@ const FLAP_DURATION := 0.4
 const FLAP_AMPLITUDE := 0.45
 const FLAP_RATE := 34.0
 
+## Wing angle (radians, mirrored per side) held while perched/folded. The
+## controller passes PERCHED as the grounded flag so the wings fold instead of
+## holding a flat glide pose.
+@export_group("Perch")
+@export var folded_wing_angle: float = 1.15
+
 @export_group("Wing Beat")
 ## Wing beats per second during level cruise. A species flap_hz overrides this.
 @export var cruise_flap_hz: float = DEFAULT_FLAP_HZ
@@ -72,7 +78,8 @@ var _vertical_speed: float = 0.0
 var _speed_fraction: float = 1.0
 ## 0..1 charge of recent spacebar flapping.
 var _climb_effort: float = 0.0
-var _grounded: bool = false
+var _folded: bool = false
+var _folded_angle: float = 0.0
 var _bank: float = 0.0
 var _bank_target: float = 0.0
 var _base_position: Vector3 = Vector3.ZERO
@@ -102,7 +109,7 @@ func set_flight_state(
 	_vertical_speed = vertical_speed
 	_speed_fraction = speed_fraction
 	_climb_effort = climb_effort
-	_grounded = grounded
+	_folded = grounded
 
 ## Requests a bank/roll tilt in radians; positive raises the right wing.
 func set_bank(radians: float) -> void:
@@ -131,10 +138,17 @@ func show_species(species: BirdSpecies) -> void:
 	_show_placeholder(false)
 
 func _update_beat(delta: float) -> void:
+	if _folded:
+		# Folded pose: hold the wings up and ease the cruise beat out.
+		_folded_angle = _ease(_folded_angle, folded_wing_angle, flap_response, delta)
+		_flap_energy = _ease(_flap_energy, 0.0, flap_response, delta)
+		return
+
+	# Unfolding: ease the folded angle back out while the beat resumes.
+	_folded_angle = _ease(_folded_angle, 0.0, flap_response, delta)
+
 	var target := 1.0
-	if _grounded:
-		target = 0.0
-	elif _climb_effort > 0.0:
+	if _climb_effort > 0.0:
 		target = 1.0 + _climb_effort
 	elif _vertical_speed < glide_threshold or _vertical_speed > climb_threshold:
 		# Diving, or lifted by a thermal or wind current: wings held flat.
@@ -147,6 +161,8 @@ func _update_beat(delta: float) -> void:
 	_flap_time = minf(_flap_time + delta, FLAP_DURATION)
 
 func _wing_angle() -> float:
+	if _folded:
+		return _folded_angle
 	var amplitude := cruise_flap_angle * clampf(_flap_energy, 0.0, 1.0)
 	amplitude *= 1.0 + climb_angle_boost * maxf(_flap_energy - 1.0, 0.0)
 	var angle := sin(_flap_phase) * amplitude

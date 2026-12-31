@@ -23,6 +23,7 @@ var _transitioning: bool = false
 
 var _compass_label: Label = null
 var _counter_label: Label = null
+var _perch_prompt_label: Label = null
 const DISCOVERY_TOTAL: int = 6
 
 @onready var info_label: Label = $InfoLabel
@@ -33,6 +34,15 @@ const DISCOVERY_TOTAL: int = 6
 func _ready() -> void:
 	_player = get_node_or_null("../Player")
 	_create_hud_extras()
+	if _player != null:
+		if _player.has_signal("perch_prompt_changed"):
+			_player.perch_prompt_changed.connect(_on_perch_prompt_changed)
+		if _player.has_signal("perched"):
+			_player.perched.connect(_on_perched)
+		if _player.has_signal("took_off"):
+			_player.took_off.connect(_on_took_off)
+		if _player.has_signal("landed"):
+			_player.landed.connect(_on_landed)
 	toast_label.text = ""
 	toast_label.modulate.a = 0.0
 	discovery_label.text = ""
@@ -90,6 +100,22 @@ func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> 
 	discovery_label.text = "Discovered: %s" % display_name
 	_discovery_remaining = DISCOVERY_HOLD_SEC
 	discovery_label.modulate.a = 1.0
+
+func _on_perch_prompt_changed(visible: bool, text: String) -> void:
+	if _perch_prompt_label == null:
+		return
+	_perch_prompt_label.visible = visible
+	_perch_prompt_label.text = text
+	_perch_prompt_label.modulate.a = 1.0 if visible else 0.0
+
+func _on_perched(perch_name: String) -> void:
+	_show_toast("Perched: %s" % perch_name)
+
+func _on_took_off() -> void:
+	_show_toast("Took off")
+
+func _on_landed() -> void:
+	_show_toast("Landed")
 
 func _on_stop_advanced(stop_name: String, _stop_index: int) -> void:
 	_show_toast("Arrived at %s" % stop_name)
@@ -150,3 +176,22 @@ func _create_hud_extras() -> void:
 	_counter_label.offset_top = -40.0
 	_counter_label.offset_bottom = -8.0
 	add_child(_counter_label)
+
+	# Contextual perch prompt, shown by BirdPlayer when an elevated perch is near.
+	_perch_prompt_label = Label.new()
+	_perch_prompt_label.text = ""
+	_perch_prompt_label.visible = false
+	_perch_prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_perch_prompt_label.anchor_left = 0.5
+	_perch_prompt_label.anchor_right = 0.5
+	_perch_prompt_label.anchor_top = 1.0
+	_perch_prompt_label.anchor_bottom = 1.0
+	_perch_prompt_label.offset_left = -260.0
+	_perch_prompt_label.offset_right = 260.0
+	_perch_prompt_label.offset_top = -118.0
+	_perch_prompt_label.offset_bottom = -78.0
+	_perch_prompt_label.add_theme_font_size_override("font_size", 22)
+	_perch_prompt_label.add_theme_color_override("font_color", Color(1, 0.95, 0.72, 1))
+	_perch_prompt_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.9))
+	_perch_prompt_label.add_theme_constant_override("outline_size", 8)
+	add_child(_perch_prompt_label)
