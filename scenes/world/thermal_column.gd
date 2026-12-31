@@ -17,25 +17,18 @@ var _body: CharacterBody3D = null
 func _ready() -> void:
 	monitoring = true
 	monitorable = true
-	area_entered.connect(_on_area_entered)
-	area_exited.connect(_on_area_exited)
+	body_entered.connect(_on_body_entered)
+	body_exited.connect(_on_body_exited)
 
-func _on_area_entered(area: Area3D) -> void:
+func _on_body_entered(body: Node3D) -> void:
 	if _body != null:
 		return
-	var body := _get_body(area)
-	if body != null:
+	if body is CharacterBody3D:
 		_body = body
 
-func _on_area_exited(area: Area3D) -> void:
-	var body := _get_body(area)
-	if body != null and body == _body:
+func _on_body_exited(body: Node3D) -> void:
+	if body is CharacterBody3D and body == _body:
 		_body = null
-
-func _get_body(area: Area3D) -> CharacterBody3D:
-	if area.get_collision_object_count() > 0 and area.get_collision_object(0) is CharacterBody3D:
-		return area.get_collision_object(0)
-	return null
 
 func _physics_process(delta: float) -> void:
 	if _body == null:

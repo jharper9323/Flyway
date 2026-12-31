@@ -20,8 +20,14 @@ albedo_color = Color(0.9, 0.9, 1, 1)
 [sub_resource type="BoxMesh" id="BoxMesh_l6fws"]
 size = Vector3(1.4, 0.08, 0.7)
 
+[sub_resource type="SphereShape3D" id="SphereShape3D_rdy7m"]
+radius = 0.5
+
 [node name="BirdPlayer" type="CharacterBody3D" unique_id=1156417237]
 script = ExtResource("1_controller")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1493827614]
+shape = SubResource("SphereShape3D_rdy7m")
 
 [node name="Body" type="MeshInstance3D" parent="." unique_id=1674454538]
 material_override = SubResource("StandardMaterial3D_mtk75")
