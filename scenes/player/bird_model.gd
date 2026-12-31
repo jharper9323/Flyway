@@ -27,16 +27,15 @@ const FLAP_DURATION := 0.4
 const FLAP_AMPLITUDE := 0.45
 const FLAP_RATE := 34.0
 
-## Wing angle (radians, mirrored per side) held while perched/folded. The
-## controller passes PERCHED as the grounded flag so the wings fold instead of
-## holding a flat glide pose. Kept small so the wings rest flat against the
-## flanks with minimal outward roll instead of splaying into an A-frame.
+## Folded perch pose, in radians. The wings sweep back along the body and drop
+## down the flanks, mirrored per side, so they rest against the torso instead
+## of splaying out horizontally like planks. The yaw is negated per side so
+## both wings sweep toward the tail, and the roll is negated per side so both
+## tips drop. The wing pivots sit at the body centre, so the fold needs the
+## combined yaw+roll rather than a single pitch.
 @export_group("Perch")
-@export var folded_wing_angle: float = -0.25
-## How far the folded wings sweep backward along the torso, in radians, so they
-## rest flat against the bird's flanks like a standing crane. Applied as a
-## backward pitch (X) on top of the minimal roll.
-@export var folded_wing_pitch: float = 1.35
+@export var folded_wing_sweep: float = 0.55
+@export var folded_wing_drop: float = 0.25
 ## Subtle breathing bob height (world units) applied to the body while perched.
 @export var perch_bob_height: float = 0.03
 ## Speed of the perched breathing bob, in radians/sec.
@@ -107,11 +106,15 @@ var _model: Node3D = null
 var _placeholder: Node3D = null
 var _wing_nodes: Array[Node3D] = []
 var _wing_rest: Array[Vector3] = []
+var _wing_rest_basis: Array[Basis] = []
 ## -1 for left wings, +1 for right wings, so a single angle flaps them mirrored.
 var _wing_sides: Array[float] = []
 
 var _flap_time: float = FLAP_DURATION
 var _flap_phase: float = 0.0
+## 0..1 blend between the flying wing pose and the perched fold. Eased so the
+## wings sweep back and drop without snapping on landing or takeoff.
+var _fold_blend: float = 0.0
 ## 0 = flat glide, 1 = cruise beat, above 1 = climbing beat.
 var _flap_energy: float = 1.0
 var _vertical_speed: float = 0.0
@@ -119,7 +122,6 @@ var _speed_fraction: float = 1.0
 ## 0..1 charge of recent spacebar flapping.
 var _climb_effort: float = 0.0
 var _folded: bool = false
-var _folded_angle: float = 0.0
 ## Phase of the perched breathing/idle bob.
 var _perch_bob_phase: float = 0.0
 var _bank: float = 0.0
@@ -220,20 +222,20 @@ func _update_beat(delta: float) -> void:
 		# Opening power flaps: one or two deep, slow beats that widen the arc and
 		# then hand the wings back to the normal cruise beat.
 		_takeoff_time = maxf(_takeoff_time - delta, 0.0)
-		_folded_angle = _ease(_folded_angle, 0.0, flap_response, delta)
+		_fold_blend = _ease(_fold_blend, 0.0, flap_response, delta)
 		_flap_energy = 1.0
 		_flap_phase = fposmod(_flap_phase + TAU * takeoff_flap_hz * delta, TAU)
 		_flap_time = FLAP_DURATION
 		return
 
 	if _folded:
-		# Folded pose: hold the wings up and ease the cruise beat out.
-		_folded_angle = _ease(_folded_angle, folded_wing_angle, flap_response, delta)
+		# Folded pose: ease the fold closed and the cruise beat out together.
+		_fold_blend = _ease(_fold_blend, 1.0, flap_response, delta)
 		_flap_energy = _ease(_flap_energy, 0.0, flap_response, delta)
 		return
 
-	# Unfolding: ease the folded angle back out while the beat resumes.
-	_folded_angle = _ease(_folded_angle, 0.0, flap_response, delta)
+	# Unfolding: ease the fold open while the beat resumes.
+	_fold_blend = _ease(_fold_blend, 0.0, flap_response, delta)
 
 	var target := 1.0
 	if _climb_effort > 0.0:
@@ -249,16 +251,16 @@ func _update_beat(delta: float) -> void:
 	_flap_time = minf(_flap_time + delta, FLAP_DURATION)
 
 func _wing_angle() -> float:
-	if _folded:
-		return _folded_angle
 	if _takeoff_time > 0.0:
 		# Wider opening arc that eases back to the cruise width as the takeoff ends.
 		var remaining := clampf(_takeoff_time / maxf(_takeoff_duration, 0.001), 0.0, 1.0)
 		return sin(_flap_phase) * cruise_flap_angle * lerpf(1.0, takeoff_arc_scale, remaining)
+	# While folded, keep evaluating the beat so the wing roll eases out with the
+	# fold blend. _update_beat freezes the phase and eases _flap_energy to zero.
 	var amplitude := cruise_flap_angle * clampf(_flap_energy, 0.0, 1.0)
 	amplitude *= 1.0 + climb_angle_boost * maxf(_flap_energy - 1.0, 0.0)
 	var angle := sin(_flap_phase) * amplitude
-	if _flap_time < FLAP_DURATION:
+	if _flap_time < FLAP_DURATION and not _folded:
 		# Decaying burst from a spacebar flap, riding on the cruise cycle.
 		angle += sin(_flap_time * FLAP_RATE) * FLAP_AMPLITUDE * (1.0 - _flap_time / FLAP_DURATION)
 	return angle
@@ -272,11 +274,8 @@ func _apply_wings(angle: float) -> void:
 	for i in _wing_nodes.size():
 		var rest := _wing_rest[i]
 		var side := _wing_sides[i]
-		if _folded:
-			# Perched: sweep the wings back along the torso with minimal outward
-			# roll so they rest flat against the flanks instead of splaying down.
-			_wing_nodes[i].rotation = Vector3(rest.x + folded_wing_pitch, rest.y, rest.z + side * angle * 0.35)
-		else:
+		var blend := _fold_blend
+		if blend <= 0.0:
 			var sway := 0.0
 			var flex := 0.0
 			if glide > 0.0:
@@ -285,6 +284,24 @@ func _apply_wings(angle: float) -> void:
 				flex = sin(phase * 0.63 + side * 0.8) * glide_sway_angle * 0.7 * glide
 			# Wings lie along X, so a beat is a roll about Z, mirrored per side.
 			_wing_nodes[i].rotation = Vector3(rest.x + flex, rest.y, rest.z + side * (angle + sway))
+			continue
+
+		# Perched blend: the flight pose is the slerp start and the folded pose
+		# is the target. The fold sweeps each wing back toward the tail and rolls
+		# it down the flank; both angles are negated per side so the pair stays
+		# symmetric. The wing pivots are at the body centre, so this combined
+		# yaw+roll is what actually tucks the plate instead of spinning it.
+		var sway := 0.0
+		var flex := 0.0
+		if glide > 0.0 and blend < 1.0:
+			var phase := _glide_sway_phase + (glide_sway_side_phase if side > 0.0 else 0.0)
+			sway = sin(phase) * glide_sway_angle * glide * (1.0 - blend)
+			flex = sin(phase * 0.63 + side * 0.8) * glide_sway_angle * 0.7 * glide * (1.0 - blend)
+		var flight_basis := Basis.from_euler(Vector3(rest.x + flex, rest.y, rest.z + side * (angle + sway)))
+		var folded_basis := _wing_rest_basis[i] * Basis(
+			Vector3.UP, -side * folded_wing_sweep * blend
+		) * Basis(Vector3.BACK, -side * folded_wing_drop * blend)
+		_wing_nodes[i].basis = flight_basis.slerp(folded_basis, blend)
 
 func _apply_body_pose() -> void:
 	var bob := Vector3.ZERO
@@ -390,6 +407,7 @@ func _clear_model() -> void:
 	_model = null
 	_wing_nodes.clear()
 	_wing_rest.clear()
+	_wing_rest_basis.clear()
 	_wing_sides.clear()
 	_head_nodes.clear()
 	_head_rest.clear()
@@ -439,6 +457,7 @@ func _merge_bounds(node: Node3D, xform: Transform3D) -> void:
 func _collect_wings(root: Node3D) -> void:
 	_wing_nodes.clear()
 	_wing_rest.clear()
+	_wing_rest_basis.clear()
 	_wing_sides.clear()
 	if root == null:
 		return
@@ -455,6 +474,7 @@ func _collect_wings(root: Node3D) -> void:
 			continue
 		_wing_nodes.append(wing)
 		_wing_rest.append(wing.rotation)
+		_wing_rest_basis.append(wing.basis)
 		_wing_sides.append(_wing_side_of(wing.name))
 
 ## Collects the head parts (beak, crown, throat, ...) that the perched head-bob
