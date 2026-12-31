@@ -12,6 +12,7 @@ const DEFAULT_SPECIES_PATH := "res://data/birds/arctic_tern.tres"
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var flight_audio: FlightAudio = $FlightAudio
+@onready var bird_model: BirdModel = $BirdModel
 
 ## Hard cap on how fast the bird can travel.
 @export var max_speed: float = 18.0
@@ -49,10 +50,15 @@ signal stamina_changed(fraction: float)
 signal landed
 
 func _ready() -> void:
-	_apply_species(_load_active_species())
+	var species := _load_active_species()
+	_apply_species(species)
+	bird_model.show_species(species)
 	stamina = max_stamina
 	_camera_target = global_position + camera_height_offset
 	spring_arm.global_position = _camera_target
+	var gs := _find_game_state()
+	if gs != null and gs.has_signal("active_species_changed"):
+		gs.active_species_changed.connect(_on_active_species_changed)
 
 func _load_active_species() -> BirdSpecies:
 	var gs := _find_game_state()
@@ -65,6 +71,11 @@ func _find_game_state() -> Node:
 	if tree == null:
 		return null
 	return tree.root.get_node_or_null("/root/GameState")
+
+func _on_active_species_changed(species: BirdSpecies) -> void:
+	_apply_species(species)
+	bird_model.show_species(species)
+	stamina = minf(stamina, max_stamina)
 
 func _apply_species(species_data: BirdSpecies) -> void:
 	if species_data == null:
@@ -151,12 +162,7 @@ func _flap() -> void:
 	_animate_wings()
 
 func _animate_wings() -> void:
-	# Quick wing flap visual: tilt the wing nodes around their root.
-	var wings := get_node_or_null("Wings")
-	if wings == null:
-		return
-	var t: float = Time.get_ticks_msec() / 1000.0
-	wings.rotation.x = sin(t * 30.0) * 0.35
+	bird_model.flap()
 
 func _update_camera(delta: float) -> void:
 	# Exponential smoothing of the camera target gives a gentle lag that feels weighty.
