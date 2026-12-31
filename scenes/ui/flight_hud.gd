@@ -22,6 +22,7 @@ var _toast_remaining: float = 0.0
 var _discovery_remaining: float = 0.0
 var _transitioning: bool = false
 
+var _compass_viewport: Control = null
 var _compass_label: Label = null
 var _counter_label: Label = null
 var _flock_label: Label = null
@@ -189,8 +190,9 @@ func _stamina_text() -> String:
 func _update_compass() -> void:
 	if _player == null or _compass_label == null:
 		return
-	var yaw_deg := rad_to_deg(_player.rotation.y)
-	_compass_label.offset_left = -160.0 + fmod(-yaw_deg * (320.0 / 360.0), 80.0)
+	var yaw_deg := rad_to_deg(_player.global_rotation.y)
+	var px_per_deg := 320.0 / 360.0
+	_compass_label.offset_left = -fmod(yaw_deg * px_per_deg, 320.0)
 
 func _update_counter() -> void:
 	if _counter_label == null:
@@ -203,17 +205,33 @@ func _update_counter() -> void:
 	]
 
 func _create_hud_extras() -> void:
+	_compass_viewport = Control.new()
+	_compass_viewport.clip_contents = true
+	_compass_viewport.anchor_left = 0.5
+	_compass_viewport.anchor_right = 0.5
+	_compass_viewport.anchor_top = 0.0
+	_compass_viewport.offset_left = -160.0
+	_compass_viewport.offset_right = 160.0
+	_compass_viewport.offset_top = 8.0
+	_compass_viewport.offset_bottom = 36.0
+	add_child(_compass_viewport)
 	_compass_label = Label.new()
-	_compass_label.text = "N     E     S     W     N     E     S     W"
-	_compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_compass_label.anchor_left = 0.5
-	_compass_label.anchor_right = 0.5
-	_compass_label.anchor_top = 0.0
-	_compass_label.offset_left = -160.0
-	_compass_label.offset_right = 160.0
-	_compass_label.offset_top = 8.0
-	_compass_label.offset_bottom = 36.0
-	add_child(_compass_label)
+	_compass_label.text = "N  NE  E  SE  S  SW  W  NW    N  NE  E  SE  S  SW  W  NW    N  NE  E  SE  S  SW  W  NW"
+	_compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_compass_label.offset_left = 0.0
+	_compass_label.offset_top = 0.0
+	_compass_label.offset_bottom = 28.0
+	_compass_viewport.add_child(_compass_label)
+	var caret := Label.new()
+	caret.text = "▼"
+	caret.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caret.anchor_left = 0.5
+	caret.anchor_right = 0.5
+	caret.offset_left = -8.0
+	caret.offset_right = 8.0
+	caret.offset_top = 16.0
+	caret.offset_bottom = 40.0
+	add_child(caret)
 	_counter_label = Label.new()
 	_counter_label.text = "Discoveries: 0 / %d    Rare finds: 0 / %d" % [
 		DISCOVERY_TOTAL, GameState.RARE_COLLECTIBLE_TOTAL,

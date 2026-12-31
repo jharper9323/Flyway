@@ -99,8 +99,9 @@ func advance_stop() -> void:
 		return
 	var reached_index := current_stop_index
 	current_stop_index += 1
-	if reached_index >= 0:
-		stop_advanced.emit(route[reached_index], reached_index)
+	var arrived_index := current_stop_index - 1
+	if arrived_index >= 0 and arrived_index < route.size():
+		stop_advanced.emit(route[arrived_index], arrived_index)
 	current_stop_index_changed.emit(current_stop_index)
 	if is_migration_complete():
 		_clock_running = false
