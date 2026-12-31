@@ -21,13 +21,17 @@ var _toast_remaining: float = 0.0
 var _discovery_remaining: float = 0.0
 var _transitioning: bool = false
 
+var _compass_label: Label = null
+var _counter_label: Label = null
+const DISCOVERY_TOTAL: int = 6
+
 @onready var info_label: Label = $InfoLabel
 @onready var toast_label: Label = $ToastLabel
 @onready var discovery_label: Label = $DiscoveryLabel
 @onready var complete_timer: Timer = $CompleteTimer
 
-func _ready() -> void:
 	_player = get_node_or_null("../Player")
+	_create_hud_extras()
 	toast_label.text = ""
 	toast_label.modulate.a = 0.0
 	discovery_label.text = ""
@@ -44,6 +48,8 @@ func _process(delta: float) -> void:
 	_refresh()
 	_update_toast(delta)
 	_update_discovery(delta)
+	_update_compass()
+	_update_counter()
 
 func _refresh() -> void:
 	var lines := PackedStringArray()
@@ -77,7 +83,9 @@ func _update_discovery(delta: float) -> void:
 	_discovery_remaining = maxf(_discovery_remaining - delta, 0.0)
 	discovery_label.modulate.a = clampf(_discovery_remaining / DISCOVERY_FADE_SEC, 0.0, 1.0)
 
-func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> void:
+	func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> void:
+	if GameState.discover_landmark(display_name):
+		_update_counter()
 	discovery_label.text = "Discovered: %s" % display_name
 	_discovery_remaining = DISCOVERY_HOLD_SEC
 	discovery_label.modulate.a = 1.0
@@ -107,3 +115,37 @@ func _stamina_text() -> String:
 	if max_stamina <= 0.0:
 		return "%d" % int(stamina)
 	return "%d / %d" % [int(stamina), int(max_stamina)]
+
+
+func _update_compass() -> void:
+	if _player == null or _compass_label == null:
+		return
+	var yaw_deg := rad_to_deg(_player.rotation.y)
+	_compass_label.offset_left = -160.0 + fmod(-yaw_deg * (320.0 / 360.0), 80.0)
+
+func _update_counter() -> void:
+	if _counter_label == null:
+		return
+	_counter_label.text = "Discoveries: %d / %d" % [GameState.discovered_landmarks.size(), DISCOVERY_TOTAL]
+
+func _create_hud_extras() -> void:
+	_compass_label = Label.new()
+	_compass_label.text = "N     E     S     W     N     E     S     W"
+	_compass_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_compass_label.anchor_left = 0.5
+	_compass_label.anchor_right = 0.5
+	_compass_label.anchor_top = 0.0
+	_compass_label.offset_left = -160.0
+	_compass_label.offset_right = 160.0
+	_compass_label.offset_top = 8.0
+	_compass_label.offset_bottom = 36.0
+	add_child(_compass_label)
+	_counter_label = Label.new()
+	_counter_label.text = "Discoveries: 0 / %d" % DISCOVERY_TOTAL
+	_counter_label.anchor_left = 0.0
+	_counter_label.anchor_top = 1.0
+	_counter_label.offset_left = 16.0
+	_counter_label.offset_right = 260.0
+	_counter_label.offset_top = -40.0
+	_counter_label.offset_bottom = -8.0
+	add_child(_counter_label)
