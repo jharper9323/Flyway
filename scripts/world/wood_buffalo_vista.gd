@@ -297,6 +297,14 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 ## How close the bird must come to pick up a hidden feather or pebble, in metres.
 @export var rare_pickup_radius: float = 2.6
 
+@export_group("Forage")
+## Shoreline forage pickups for the Whooping Crane: snails, nymphs, tubers and
+## frogs placed across the real Wetlands habitats of the stopover.
+## How close the bird must come (skimming, walking or landing) to collect one.
+@export var forage_pickup_radius: float = 2.2
+## Total forage pickups across the stopover; GameState.FORAGE_TOTAL matches this.
+const FORAGE_PICKUP_TOTAL: int = 12
+
 var _rolling := FastNoiseLite.new()
 var _hummocks := FastNoiseLite.new()
 var _species := FastNoiseLite.new()
@@ -702,6 +710,7 @@ func _populate() -> void:
 	_place_bison_herds()
 	_place_companion_birds()
 	_place_rare_collectibles()
+	_place_forage_pickups()
 
 func _place_trees() -> void:
 	var spruce: Array[Transform3D] = []
@@ -1229,10 +1238,73 @@ func _add_rare_collectible(
 	collectible.position = position
 	add_child(collectible)
 
-## Terrain height at a world XZ, kept at least `above_water` over the water line so
-## a cairn or a find never sinks into the shallows.
-func _ground_or_water(spot: Vector2, above_water: float) -> float:
-	return maxf(_height_at(spot.x, spot.y), water_level + above_water)
+## Twelve shoreline forage pickups across the stopover's real habitats:
+## freshwater snails on the river bends and beaver dam pond edges, aquatic nymphs
+## inside the cattail marsh banks, bulrush tubers on the Salt Plains margins and
+## marsh frogs in the Karst Sinkhole pools. Each one is a small procedural
+## pickup that the bird can skim, walk up to or land beside.
+func _place_forage_pickups() -> void:
+	var placements := [
+		# Freshwater snails / clams: shallow river bends along the winding channel.
+		{ "id": "forage_snail_river_north", "name": "Freshwater Snail", "kind": ForagePickup.Kind.SNAIL, "pos": Vector2(30.6, -44.0) },
+		{ "id": "forage_snail_river_mid", "name": "Freshwater Snail", "kind": ForagePickup.Kind.SNAIL, "pos": Vector2(-10.6, -76.0) },
+		{ "id": "forage_snail_river_south", "name": "Freshwater Snail", "kind": ForagePickup.Kind.SNAIL, "pos": Vector2(6.7, -92.0) },
+		# Freshwater snails / clams: pond edge of the World's Largest Beaver Dam.
+		{ "id": "forage_snail_dam_pond", "name": "Freshwater Snail", "kind": ForagePickup.Kind.SNAIL, "pos": Vector2(26.0, 84.0) },
+		# Aquatic beetle / dragonfly nymphs: tucked inside the cattail marsh banks.
+		{ "id": "forage_nymph_bank_east", "name": "Aquatic Nymph", "kind": ForagePickup.Kind.NYMPH, "pos": Vector2(26.0, -58.0) },
+		{ "id": "forage_nymph_bank_west", "name": "Aquatic Nymph", "kind": ForagePickup.Kind.NYMPH, "pos": Vector2(-7.9, -66.0) },
+		{ "id": "forage_nymph_dam_cattails_a", "name": "Aquatic Nymph", "kind": ForagePickup.Kind.NYMPH, "pos": Vector2(22.0, 82.0) },
+		{ "id": "forage_nymph_dam_cattails_b", "name": "Aquatic Nymph", "kind": ForagePickup.Kind.NYMPH, "pos": Vector2(0.0, 76.0) },
+		# Bulrush tubers: muddy margins near the Salt Plains sheet.
+		{ "id": "forage_tuber_salt_west", "name": "Bulrush Tuber", "kind": ForagePickup.Kind.TUBER, "pos": Vector2(-80.0, 16.0) },
+		{ "id": "forage_tuber_salt_south", "name": "Bulrush Tuber", "kind": ForagePickup.Kind.TUBER, "pos": Vector2(-48.0, 44.0) },
+		# Small marsh frogs: wet pools around the Karst Sinkhole clearing.
+		{ "id": "forage_frog_karst_east", "name": "Marsh Frog", "kind": ForagePickup.Kind.FROG, "pos": Vector2(54.0, -26.0) },
+		{ "id": "forage_frog_karst_west", "name": "Marsh Frog", "kind": ForagePickup.Kind.FROG, "pos": Vector2(28.0, -42.0) },
+	]
+	if placements.size() != FORAGE_PICKUP_TOTAL:
+		push_warning("WoodBuffaloVista: expected %d forage pickups, placed %d" % [FORAGE_PICKUP_TOTAL, placements.size()])
+	for placement in placements:
+		_add_forage_pickup(
+			placement["id"] as String,
+			placement["name"] as String,
+			placement["kind"] as int,
+			placement["pos"] as Vector2,
+		)
+
+func _add_forage_pickup(pickup_id: String, display_name: String, kind: int, spot: Vector2) -> void:
+	var point := Vector2(spot.x, spot.y)
+	# Nudge pickups out of any landmark interior so they read as margin finds
+	# rather than sitting on a pad or inside a dam bank.
+	for _ in 6:
+		var worst := 0.0
+		var nearest: Landmark = null
+		for landmark in _landmarks:
+			var clearance := _landmark_clearance_for(landmark, point.x, point.y)
+			if clearance < worst:
+				worst = clearance
+				nearest = landmark
+		if worst >= 0.0 or nearest == null:
+			break
+		var push := Vector2(point.x - nearest.position.x, point.y - nearest.position.y)
+		if push == Vector2.ZERO:
+			push = Vector2(1.0, 0.0)
+		push = push.normalized()
+		var radius := nearest.pad_radius
+		if nearest.keepout_half_length > 0.0:
+			radius = nearest.keepout_radius
+		point += push * (absf(worst) + radius * 0.5 + 1.5)
+
+	var height := maxf(_height_at(point.x, point.y), water_level + 0.06)
+	var pickup := ForagePickup.new()
+	pickup.name = "Forage_%s" % pickup_id
+	pickup.pickup_id = pickup_id
+	pickup.display_name = display_name
+	pickup.kind = kind
+	pickup.pickup_radius = forage_pickup_radius
+	pickup.position = Vector3(point.x, height, point.y)
+	add_child(pickup)
 
 ## Places each sightseeing landmark on its flat pad, with a box collider for the
 ## solid ones and a proximity area that reports the discovery to the HUD.

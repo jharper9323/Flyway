@@ -16,6 +16,8 @@ signal postcard_unlocked(landmark_name: String, fact: String)
 signal rare_collectible_collected(display_name: String, count: int)
 ## Emitted when a companion bird joins the flock; count is the new flock size.
 signal flock_joined(count: int)
+## Emitted when a forage pickup is collected; count is 1..FORAGE_TOTAL.
+signal forage_collected(display_name: String, count: int)
 ## Emitted when the thermal chain count changes.
 signal thermal_chain_changed(count: int)
 ## Emitted when the player chains three unique thermals without landing or flapping.
@@ -26,6 +28,10 @@ const DEFAULT_SPECIES_PATH: String = "res://data/birds/arctic_tern.tres"
 const MIGRATION_ROUTE := ["Arctic Tundra", "Coastal Wetlands", "Southern Estuary"]
 ## Rare feathers and pebbles hidden around the Wood Buffalo stopover.
 const RARE_COLLECTIBLE_TOTAL: int = 5
+## Forage pickups (snails, nymphs, tubers and frogs) across the Wood Buffalo wetlands.
+const FORAGE_TOTAL: int = 12
+## Permanent max-stamina bonus granted by each forage pickup, in stamina points.
+const FORAGE_STAMINA_BONUS: float = 5.0
 
 ## Bird species currently being flown (null until a species is selected).
 @export var active_species: BirdSpecies = null
@@ -49,6 +55,10 @@ var rare_collectibles_count: int = 0
 var flock_count: int = 0
 ## Companion ids already recruited, so a bird is never counted twice.
 var _joined_flock_ids: Array[String] = []
+## Forage pickups found this run: display names in pickup order, and the stable ids
+## so a pickup never counts twice (0..FORAGE_TOTAL).
+var forage_count: int = 0
+var forage_ids: Array[String] = []
 ## Consecutive unique thermals entered without landing or flapping (Catch the Draft bonus).
 var thermal_chain_count: int = 0
 ## Thermal ids in the current chain, kept unique so re-entries don't double-count.
@@ -206,6 +216,36 @@ func has_rare_collectible(collectible_id: String) -> bool:
 
 func is_rare_collection_complete() -> bool:
 	return rare_collectibles_count >= RARE_COLLECTIBLE_TOTAL
+
+## Records a forage pickup. Returns false when the id was already found, so a
+## pickup the bird skims past again can never double count.
+func collect_forage(pickup_id: String, display_name: String) -> bool:
+	if pickup_id.is_empty() or pickup_id in forage_ids:
+		return false
+	forage_ids.append(pickup_id)
+	forage_count = mini(forage_count + 1, FORAGE_TOTAL)
+	forage_collected.emit(display_name, forage_count)
+	return true
+
+func has_forage(pickup_id: String) -> bool:
+	return pickup_id in forage_ids
+
+func is_forage_collection_complete() -> bool:
+	return forage_count >= FORAGE_TOTAL
+
+## Permanently raises the player's max stamina by `amount` and refills current
+## stamina to the new maximum, so each forage pickup leaves the bird a little
+## stronger for the rest of the migration.
+func increase_max_stamina(amount: float) -> void:
+	var bird := _find_bird()
+	if bird == null:
+		return
+	var max_stamina: float = bird.get("max_stamina")
+	if max_stamina <= 0.0:
+		return
+	bird.set("max_stamina", max_stamina + amount)
+	bird.set("stamina", bird.get("max_stamina"))
+	bird.stamina_changed.emit(1.0)
 
 ## Recruits a companion bird into the flock. Safe to call more than once per bird.
 func join_flock(companion_id: String) -> int:

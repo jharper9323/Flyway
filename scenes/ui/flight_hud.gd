@@ -26,6 +26,7 @@ var _compass_viewport: Control = null
 var _compass_label: Label = null
 var _counter_label: Label = null
 var _flock_label: Label = null
+var _forage_label: Label = null
 var _perch_prompt_label: Label = null
 const DISCOVERY_TOTAL: int = 6
 
@@ -61,6 +62,8 @@ func _ready() -> void:
 		GameState.flock_joined.connect(_on_flock_joined)
 	if GameState.has_signal("catch_the_draft_completed"):
 		GameState.catch_the_draft_completed.connect(_on_catch_the_draft_completed)
+	if GameState.has_signal("forage_collected"):
+		GameState.forage_collected.connect(_on_forage_collected)
 	var vista := get_node_or_null("../WoodBuffaloVista")
 	if vista != null and vista.has_signal("landmark_discovered"):
 		vista.landmark_discovered.connect(_on_landmark_discovered)
@@ -73,6 +76,7 @@ func _process(delta: float) -> void:
 	_update_compass()
 	_update_counter()
 	_update_flock()
+	_update_forage()
 
 func _refresh() -> void:
 	var lines := PackedStringArray()
@@ -159,6 +163,15 @@ func _update_flock() -> void:
 	if _flock_label == null:
 		return
 	_flock_label.text = "Flock: %d / 3" % GameState.flock_count
+
+func _on_forage_collected(display_name: String, count: int) -> void:
+	_show_toast("Foraged %s! +5 Max Stamina" % display_name)
+	_update_forage()
+
+func _update_forage() -> void:
+	if _forage_label == null:
+		return
+	_forage_label.text = "Forage: %d / %d" % [GameState.forage_count, GameState.FORAGE_TOTAL]
 
 func _on_stop_advanced(stop_name: String, _stop_index: int) -> void:
 	_show_toast("Arrived at %s" % stop_name)
@@ -257,6 +270,20 @@ func _create_hud_extras() -> void:
 	_flock_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.9))
 	_flock_label.add_theme_constant_override("outline_size", 6)
 	add_child(_flock_label)
+
+	_forage_label = Label.new()
+	_forage_label.text = "Forage: 0 / %d" % GameState.FORAGE_TOTAL
+	_forage_label.anchor_left = 0.0
+	_forage_label.anchor_top = 1.0
+	_forage_label.offset_left = 16.0
+	_forage_label.offset_right = 220.0
+	_forage_label.offset_top = -92.0
+	_forage_label.offset_bottom = -68.0
+	_forage_label.add_theme_font_size_override("font_size", 20)
+	_forage_label.add_theme_color_override("font_color", Color(0.9, 1, 0.85, 1))
+	_forage_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.9))
+	_forage_label.add_theme_constant_override("outline_size", 6)
+	add_child(_forage_label)
 
 	# Contextual perch prompt, shown by BirdPlayer when an elevated perch is near.
 	_perch_prompt_label = Label.new()
