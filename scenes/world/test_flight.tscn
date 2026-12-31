@@ -9,6 +9,7 @@
 [ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="7_pause"]
 [ext_resource type="PackedScene" path="res://scenes/world/wind_current.tscn" id="8_wind"]
 [ext_resource type="PackedScene" path="res://scenes/world/wood_buffalo_vista.tscn" id="9_vista"]
+[ext_resource type="PackedScene" path="res://scenes/ui/migration_journal.tscn" id="10_journal"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_wb1"]
 sky_top_color = Color(0.3, 0.52, 0.78, 1)
@@ -204,3 +205,5 @@ wait_time = 1.6
 one_shot = true
 
 [node name="PauseMenu" parent="." instance=ExtResource("7_pause")]
+
+[node name="MigrationJournal" parent="." instance=ExtResource("10_journal")]

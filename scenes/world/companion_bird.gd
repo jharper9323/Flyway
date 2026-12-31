@@ -63,7 +63,7 @@ func _process(delta: float) -> void:
 			return
 
 	# FlightState.PERCHED == 1 (see flight_controller.gd).
-	var perched := _player.get("state") == 1
+	var perched: bool = _player.get("state") == 1
 
 	if not _joined:
 		_update_resting(delta)
@@ -90,7 +90,7 @@ func _join_flock() -> void:
 		return
 	_joined = true
 	var gs := _find_game_state()
-	var id := companion_id if not companion_id.is_empty() else name
+	var id: String = companion_id if not companion_id.is_empty() else String(name)
 	var count := 0
 	if gs != null and gs.has_method("join_flock"):
 		count = gs.join_flock(id)
@@ -136,7 +136,10 @@ func _update_circling(delta: float) -> void:
 func _apply_visuals(delta: float) -> void:
 	var airspeed := 0.0
 	if _player != null:
-		airspeed = float(_player.get("airspeed"))
+		# The controller keeps its airspeed private; fall back to 0 while it is absent.
+		var current: Variant = _player.get("_airspeed")
+		if current is float:
+			airspeed = current
 	var cruise := 15.0  # Matches the Whooping Crane cruise speed.
 	var speed_fraction := clampf(airspeed / cruise, 0.0, 2.0)
 	_flap_phase = fposmod(_flap_phase + TAU * cruise_flap_hz * speed_fraction * delta, TAU)

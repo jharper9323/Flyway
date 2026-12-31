@@ -2,8 +2,9 @@ extends CanvasLayer
 
 ## Minimal flight HUD: active species, remaining stamina, elapsed flight time and
 ## the current stopover. Flashes a short banner on each stopover arrival, names a
-## sightseeing landmark the first time the bird flies past it, and hands off to
-## the migration summary once the route is flown.
+## sightseeing landmark the first time the bird flies past it, celebrates a rare
+## feather or pebble the moment it is picked up, notes each Golden Hour postcard,
+## and hands off to the migration summary once the route is flown.
 
 const MIGRATION_COMPLETE_SCENE_PATH: String = "res://scenes/ui/migration_complete.tscn"
 ## How long the arrival banner stays fully visible before fading out.
@@ -53,6 +54,8 @@ func _ready() -> void:
 	complete_timer.timeout.connect(_on_complete_timer_timeout)
 	GameState.stop_advanced.connect(_on_stop_advanced)
 	GameState.migration_completed.connect(_on_migration_completed)
+	GameState.postcard_unlocked.connect(_on_postcard_unlocked)
+	GameState.rare_collectible_collected.connect(_on_rare_collectible_collected)
 	if GameState.has_signal("flock_joined"):
 		GameState.flock_joined.connect(_on_flock_joined)
 	if GameState.has_signal("catch_the_draft_completed"):
@@ -106,6 +109,19 @@ func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> 
 	if GameState.discover_landmark(display_name):
 		_update_counter()
 	discovery_label.text = "Discovered: %s" % display_name
+	_discovery_remaining = DISCOVERY_HOLD_SEC
+	discovery_label.modulate.a = 1.0
+
+func _on_postcard_unlocked(landmark_name: String, _fact: String) -> void:
+	_show_banner("Golden Hour postcard: %s" % landmark_name)
+
+func _on_rare_collectible_collected(display_name: String, count: int) -> void:
+	_show_toast("Rare find: %s  (%d / %d)" % [display_name, count, GameState.RARE_COLLECTIBLE_TOTAL])
+	_update_counter()
+
+## Reuses the discovery banner so postcards never hide an arrival toast.
+func _show_banner(message: String) -> void:
+	discovery_label.text = message
 	_discovery_remaining = DISCOVERY_HOLD_SEC
 	discovery_label.modulate.a = 1.0
 
@@ -179,7 +195,12 @@ func _update_compass() -> void:
 func _update_counter() -> void:
 	if _counter_label == null:
 		return
-	_counter_label.text = "Discoveries: %d / %d" % [GameState.discovered_landmarks.size(), DISCOVERY_TOTAL]
+	_counter_label.text = "Discoveries: %d / %d    Rare finds: %d / %d" % [
+		GameState.discovered_landmarks.size(),
+		DISCOVERY_TOTAL,
+		GameState.rare_collectibles_count,
+		GameState.RARE_COLLECTIBLE_TOTAL,
+	]
 
 func _create_hud_extras() -> void:
 	_compass_label = Label.new()
@@ -194,11 +215,13 @@ func _create_hud_extras() -> void:
 	_compass_label.offset_bottom = 36.0
 	add_child(_compass_label)
 	_counter_label = Label.new()
-	_counter_label.text = "Discoveries: 0 / %d" % DISCOVERY_TOTAL
+	_counter_label.text = "Discoveries: 0 / %d    Rare finds: 0 / %d" % [
+		DISCOVERY_TOTAL, GameState.RARE_COLLECTIBLE_TOTAL,
+	]
 	_counter_label.anchor_left = 0.0
 	_counter_label.anchor_top = 1.0
 	_counter_label.offset_left = 16.0
-	_counter_label.offset_right = 260.0
+	_counter_label.offset_right = 460.0
 	_counter_label.offset_top = -40.0
 	_counter_label.offset_bottom = -8.0
 	add_child(_counter_label)
@@ -235,3 +258,21 @@ func _create_hud_extras() -> void:
 	_perch_prompt_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.9))
 	_perch_prompt_label.add_theme_constant_override("outline_size", 8)
 	add_child(_perch_prompt_label)
+
+	# Quiet reminder that the journal is always a keypress away.
+	var journal_hint := Label.new()
+	journal_hint.text = "J — Journal"
+	journal_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	journal_hint.anchor_left = 1.0
+	journal_hint.anchor_right = 1.0
+	journal_hint.anchor_top = 1.0
+	journal_hint.anchor_bottom = 1.0
+	journal_hint.offset_left = -180.0
+	journal_hint.offset_right = -16.0
+	journal_hint.offset_top = -40.0
+	journal_hint.offset_bottom = -8.0
+	journal_hint.add_theme_font_size_override("font_size", 16)
+	journal_hint.add_theme_color_override("font_color", Color(0.9, 0.92, 0.88, 0.85))
+	journal_hint.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.9))
+	journal_hint.add_theme_constant_override("outline_size", 6)
+	add_child(journal_hint)
