@@ -4,7 +4,7 @@ A cozy 3D bird migration game in Godot 4. Choose a species, soar realistic flywa
 ## Phase 1 — Greybox flight test
 
 - `data/birds/bird_species.gd` — `BirdSpecies` Resource (`species_name`, `wingspan_m`, `max_flap_stamina`, `glide_sink_curve`, `flap_impulse`, `turn_rate`, `cruise_speed`).
-- `data/birds/*.tres` — Arctic Tern (all-rounder), Wandering Albatross (long flat glide, slow turn, 3.2 m wingspan) and Peregrine Falcon (fast cruise, tight turn, steep sink).
+- `data/birds/*.tres` — Arctic Tern (all-rounder), Whooping Crane (2.3 m wingspan, long flat glide, slow turn) and Red-crested Hummingbird (tiny wingspan, quick flap, tight turn, steep sink).
 - `autoload/game_state.gd` — `GameState` autoload tracking `active_species` and `current_stop_index` (defaults to the Arctic Tern, stop index `-1`), the 3-stop `MIGRATION_ROUTE` (Arctic Tundra → Coastal Wetlands → Southern Estuary) with `get_current_stop_name()`, plus `advance_stop()` / `reset_stops()`.
 - `scenes/ui/bird_select.tscn` + `bird_select.gd` — species picker showing each bird's key stats; picking one sets the active species, resets the route to stop 0 and loads the flight scene. Set as the main scene.
 - `scenes/player/flight_controller.gd` + `scenes/player/bird_player.tscn` — `CharacterBody3D` player with `SpringArm3D`/`Camera3D`. WASD/arrows steer, spacebar flaps (spends stamina), glides using the species glide sink curve, and the camera eases with configurable lag.
