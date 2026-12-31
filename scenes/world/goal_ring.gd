@@ -12,7 +12,8 @@ var _passed: bool = false
 func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 	GameState.current_stop_index_changed.connect(_on_stop_index_changed)
-	if GameState.current_stop_index < 0:
+	# Every fresh flight starts at the first stopover with a fresh clock.
+	if GameState.current_stop_index < 0 or GameState.is_migration_complete():
 		GameState.reset_stops()
 	else:
 		_place_ring()

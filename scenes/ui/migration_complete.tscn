@@ -1,0 +1,112 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scenes/ui/migration_complete.gd" id="1_mcomp"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_mcomp"]
+bg_color = Color(0.06, 0.1, 0.16, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.32, 0.45, 0.6, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_right = 12
+corner_radius_bottom_left = 12
+
+[node name="MigrationComplete" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_mcomp")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.06, 0.1, 0.16, 1)
+
+[node name="Center" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Frame" type="PanelContainer" parent="Center"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_mcomp")
+
+[node name="Margin" type="MarginContainer" parent="Center/Frame"]
+layout_mode = 2
+theme_override_constants/margin_left = 40
+theme_override_constants/margin_top = 32
+theme_override_constants/margin_right = 40
+theme_override_constants/margin_bottom = 32
+
+[node name="VBox" type="VBoxContainer" parent="Center/Frame/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.96, 1, 1)
+theme_override_font_sizes/font_size = 34
+text = "Migration Complete"
+horizontal_alignment = 1
+
+[node name="Subtitle" type="Label" parent="Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.72, 0.8, 0.88, 1)
+theme_override_font_sizes/font_size = 17
+text = "You flew the whole flyway, from Arctic Tundra to Southern Estuary."
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="SpeciesLabel" type="Label" parent="Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.7, 0.78, 1)
+theme_override_font_sizes/font_size = 15
+text = "Species"
+horizontal_alignment = 1
+
+[node name="SpeciesValue" type="Label" parent="Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 24
+text = "Arctic Tern"
+horizontal_alignment = 1
+
+[node name="TimeLabel" type="Label" parent="Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.7, 0.78, 1)
+theme_override_font_sizes/font_size = 15
+text = "Total migration time"
+horizontal_alignment = 1
+
+[node name="TimeValue" type="Label" parent="Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_font_sizes/font_size = 24
+text = "0:00"
+horizontal_alignment = 1
+
+[node name="FlyAgainButton" type="Button" parent="Center/Frame/Margin/VBox"]
+custom_minimum_size = Vector2(320, 46)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Fly Again"
+
+[node name="Hint" type="Label" parent="Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.62, 0.7, 0.78, 1)
+theme_override_font_sizes/font_size = 14
+text = "Fly Again returns you to the species picker."
+horizontal_alignment = 1

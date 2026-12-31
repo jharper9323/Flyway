@@ -1,23 +1,42 @@
 extends CanvasLayer
 
-## Minimal flight HUD: active species, remaining stamina, and the current
-## stopover along the migration route.
+## Minimal flight HUD: active species, remaining stamina, elapsed flight time and
+## the current stopover. Flashes a short banner on each stopover arrival and
+## hands off to the migration summary once the route is flown.
 
-@onready var info_label: Label = $InfoLabel
+const MIGRATION_COMPLETE_SCENE_PATH: String = "res://scenes/ui/migration_complete.tscn"
+## How long the arrival banner stays fully visible before fading out.
+const TOAST_HOLD_SEC: float = 2.5
+const TOAST_FADE_SEC: float = 0.6
+## Short pause on the final arrival so the banner is readable before the hand-off.
+const COMPLETE_DELAY_SEC: float = 1.6
 
 var _player: Node = null
+var _toast_remaining: float = 0.0
+var _transitioning: bool = false
+
+@onready var info_label: Label = $InfoLabel
+@onready var toast_label: Label = $ToastLabel
+@onready var complete_timer: Timer = $CompleteTimer
 
 func _ready() -> void:
 	_player = get_node_or_null("../Player")
+	toast_label.text = ""
+	toast_label.modulate.a = 0.0
+	complete_timer.timeout.connect(_on_complete_timer_timeout)
+	GameState.stop_advanced.connect(_on_stop_advanced)
+	GameState.migration_completed.connect(_on_migration_completed)
 	_refresh()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_refresh()
+	_update_toast(delta)
 
 func _refresh() -> void:
 	var lines := PackedStringArray()
 	lines.append("Species: %s" % GameState.get_active_species_name())
 	lines.append("Stamina: %s" % _stamina_text())
+	lines.append("Time: %s" % GameState.get_migration_time_string())
 	if GameState.is_migration_complete():
 		lines.append("Route: %s" % GameState.get_current_stop_name())
 	else:
@@ -27,6 +46,34 @@ func _refresh() -> void:
 			GameState.get_current_stop_name(),
 		])
 	info_label.text = "\n".join(lines)
+
+func _update_toast(delta: float) -> void:
+	if _toast_remaining <= 0.0:
+		return
+	_toast_remaining = maxf(_toast_remaining - delta, 0.0)
+	toast_label.modulate.a = clampf(_toast_remaining / TOAST_FADE_SEC, 0.0, 1.0)
+
+func _show_toast(message: String) -> void:
+	toast_label.text = message
+	_toast_remaining = TOAST_HOLD_SEC
+	toast_label.modulate.a = 1.0
+
+func _on_stop_advanced(stop_name: String, _stop_index: int) -> void:
+	_show_toast("Arrived at %s" % stop_name)
+	GameState.refill_stamina_to_max()
+
+func _on_migration_completed() -> void:
+	if _transitioning:
+		return
+	_transitioning = true
+	# The final arrival banner is still on screen; do not clobber it.
+	if _toast_remaining <= 0.0:
+		_show_toast("Migration complete")
+	complete_timer.start(COMPLETE_DELAY_SEC)
+
+func _on_complete_timer_timeout() -> void:
+	get_tree().paused = false
+	get_tree().change_scene_to_file(MIGRATION_COMPLETE_SCENE_PATH)
 
 func _stamina_text() -> String:
 	if _player == null:

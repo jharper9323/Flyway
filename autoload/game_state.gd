@@ -5,6 +5,10 @@ extends Node
 
 signal active_species_changed(species: BirdSpecies)
 signal current_stop_index_changed(index: int)
+## Emitted when the bird reaches a stopover; index is that stopover's route index.
+signal stop_advanced(stop_name: String, stop_index: int)
+## Emitted when the bird flies through the goal ring at the final stopover.
+signal migration_completed
 
 const DEFAULT_SPECIES_PATH: String = "res://data/birds/arctic_tern.tres"
 ## Stopovers along the default flyway, visited in order starting at index 0.
@@ -14,10 +18,18 @@ const MIGRATION_ROUTE := ["Arctic Tundra", "Coastal Wetlands", "Southern Estuary
 @export var active_species: BirdSpecies = null
 ## Index into the active flyway's stopovers the player is currently approaching.
 @export var current_stop_index: int = -1
+## Seconds spent in flight during the current migration run.
+var migration_elapsed_sec: float = 0.0
+
+var _clock_running: bool = false
 
 func _ready() -> void:
 	if active_species == null:
 		load_default_species()
+
+func _process(delta: float) -> void:
+	if _clock_running:
+		migration_elapsed_sec += delta
 
 ## Loads the default species from disk so GameState is always usable in isolation.
 func load_default_species() -> BirdSpecies:
@@ -38,8 +50,14 @@ func set_active_species(species: BirdSpecies) -> void:
 func advance_stop() -> void:
 	if current_stop_index >= MIGRATION_ROUTE.size():
 		return
+	var reached_index := current_stop_index
 	current_stop_index += 1
+	if reached_index >= 0:
+		stop_advanced.emit(MIGRATION_ROUTE[reached_index], reached_index)
 	current_stop_index_changed.emit(current_stop_index)
+	if is_migration_complete():
+		_clock_running = false
+		migration_completed.emit()
 
 func retreat_stop() -> void:
 	if current_stop_index <= -1:
@@ -48,9 +66,17 @@ func retreat_stop() -> void:
 	current_stop_index_changed.emit(current_stop_index)
 
 ## Sends the player back to the first stopover, e.g. after picking a species.
-func reset_stops() -> void:
+## Restarts the migration clock unless start_clock is false.
+func reset_stops(start_clock: bool = true) -> void:
 	current_stop_index = 0
+	migration_elapsed_sec = 0.0
+	_clock_running = start_clock
 	current_stop_index_changed.emit(current_stop_index)
+
+## Total flight time of the current run, formatted as m:ss.
+func get_migration_time_string() -> String:
+	var total_sec := int(migration_elapsed_sec)
+	return "%d:%02d" % [floori(total_sec / 60.0), total_sec % 60]
 
 func get_stop_count() -> int:
 	return MIGRATION_ROUTE.size()
@@ -79,6 +105,17 @@ func refill_stamina(amount: float) -> void:
 		return
 	bird.set("stamina", clampf(bird.get("stamina") + amount, 0.0, max_stamina))
 	bird.stamina_changed.emit(bird.get("stamina") / max_stamina)
+
+## Restores the bird's stamina to full, e.g. when it reaches a stopover.
+func refill_stamina_to_max() -> void:
+	var bird := _find_bird()
+	if bird == null:
+		return
+	var max_stamina: float = bird.get("max_stamina")
+	if max_stamina <= 0.0:
+		return
+	bird.set("stamina", max_stamina)
+	bird.stamina_changed.emit(1.0)
 
 func _find_bird() -> Node:
 	var tree := get_tree()
