@@ -11,6 +11,7 @@ const STAMINA_REGEN_PER_SEC := 18.0
 const DEFAULT_SPECIES_PATH := "res://data/birds/arctic_tern.tres"
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
+@onready var flight_audio: FlightAudio = $FlightAudio
 
 ## Hard cap on how fast the bird can travel.
 @export var max_speed: float = 18.0
@@ -37,6 +38,8 @@ var stamina: float = 100.0
 var glide_sink_curve: Curve
 var flap_impulse: float = 8.0
 var turn_rate: float = 1.8
+## Airspeed treated as a full-strength wind (speed ratio 1.0) by the flight audio.
+var cruise_speed: float = 12.0
 
 var _flap_timer: float = 0.0
 var _camera_target: Vector3 = Vector3.ZERO
@@ -76,6 +79,7 @@ func _apply_species(species_data: Resource) -> void:
 	if species_data.max_flap_stamina > 0.0:
 		max_stamina = species_data.max_flap_stamina
 	if species_data.cruise_speed > 0.0:
+		cruise_speed = species_data.cruise_speed
 		max_speed = species_data.cruise_speed
 
 func _process(delta: float) -> void:
@@ -89,6 +93,9 @@ func _process(delta: float) -> void:
 	move_and_slide()
 	_update_camera(delta)
 	_check_ground()
+
+func _physics_process(_delta: float) -> void:
+	flight_audio.set_speed_ratio(clampf(velocity.length() / maxf(cruise_speed, 0.01), 0.0, 1.0))
 
 func _handle_input(delta: float) -> void:
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
@@ -131,6 +138,7 @@ func _handle_stamina(delta: float) -> void:
 
 func _flap() -> void:
 	_flap_timer = FLAP_COOLDOWN
+	flight_audio.play_flap()
 	if stamina <= 0.0:
 		return
 	stamina = maxf(0.0, stamina - STAMINA_PER_FLAP)
