@@ -17,3 +17,4 @@ turn_rate = 3.5
 cruise_speed = 9.0
 model_path = "res://assets/models/ruby_throated_hummingbird.glb"
 model_world_span = 1.1
+stop_names = PackedStringArray("Costa Rican Highlands", "Gulf Coast Crossing", "Appalachian Summer")

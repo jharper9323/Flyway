@@ -23,3 +23,9 @@ extends Resource
 ## Extra rotation in degrees applied before scaling, for assets authored with a
 ## different forward axis. These models already face -Z (Godot's forward).
 @export var model_rotation_deg: Vector3 = Vector3.ZERO
+
+@export_group("Flyway")
+## Stopovers this species visits, in order. The first entry is its starting point,
+## e.g. "Wood Buffalo National Park" for the Whooping Crane. An empty list falls
+## back to GameState's default route.
+@export var stop_names: PackedStringArray = PackedStringArray()
