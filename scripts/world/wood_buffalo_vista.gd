@@ -1117,6 +1117,9 @@ func _add_viewpoint(
 	viewpoint.viewpoint_entered.connect(_on_viewpoint_entered)
 	add_child(viewpoint)
 
+func _ground_or_water(spot: Vector2, clearance: float = 0.0) -> float:
+	return maxf(_height_at(spot.x, spot.y), water_level + clearance)
+
 ## Drops the cairn for a ground viewpoint and returns the perch origin on top of it.
 func _viewpoint_on_ground(display_name: String, spot: Vector2) -> Vector3:
 	var ground := _ground_or_water(spot, 0.05)
@@ -1277,8 +1280,7 @@ func _add_forage_pickup(pickup_id: String, display_name: String, kind: int, spot
 	var point := Vector2(spot.x, spot.y)
 	# Nudge pickups out of any landmark interior so they read as margin finds
 	# rather than sitting on a pad or inside a dam bank.
-	for _ in 6:
-		var worst := 0.0
+	for _i in 6:		var worst := 0.0
 		var nearest: Landmark = null
 		for landmark in _landmarks:
 			var clearance := _landmark_clearance_for(landmark, point.x, point.y)
