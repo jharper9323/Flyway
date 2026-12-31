@@ -94,43 +94,11 @@ environment = SubResource("Environment_mb501")
 [node name="Player" type="CharacterBody3D" parent="." unique_id=1156417237 instance=ExtResource("1_xqrj7")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 0)
 
-[node name="Body" type="MeshInstance3D" parent="Player" unique_id=1674454538]
-material_override = SubResource("StandardMaterial3D_mtk75")
-mesh = SubResource("BoxMesh_ojlbp")
-
-[node name="Wings" type="Node3D" parent="Player" unique_id=1956466262]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.3)
-
-[node name="WingL" type="MeshInstance3D" parent="Player/Wings" unique_id=2140856125]
-transform = Transform3D(0.7071069, 0, -0.70710665, 0, 1, 0, 0.70710665, 0, 0.7071069, -0.35, 0, 0)
-material_override = SubResource("StandardMaterial3D_mfywx")
-mesh = SubResource("BoxMesh_luoc6")
-
-[node name="WingR" type="MeshInstance3D" parent="Player/Wings" unique_id=2125358385]
-transform = Transform3D(0.7071069, 0, 0.70710665, 0, 1, 0, -0.70710665, 0, 0.7071069, 0.35, 0, 0)
-material_override = SubResource("StandardMaterial3D_8018a")
-mesh = SubResource("BoxMesh_l6fws")
-
-[node name="SpringArm3D" type="SpringArm3D" parent="Player" unique_id=650203455]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 2)
-spring_length = 3.0
-
-[node name="Camera3D" type="Camera3D" parent="Player/SpringArm3D" unique_id=1031473296]
-current = true
-fov = 70.0
-far = 500.0
-
 [node name="ThermalNorth" type="Area3D" parent="." unique_id=686696181 instance=ExtResource("2_b1ak2")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, -12)
 collision_layer = 2
 collision_mask = 0
 script = ExtResource("3_mu1un")
-
-[node name="Core" type="MeshInstance3D" parent="ThermalNorth" unique_id=1735775117]
-mesh = SubResource("CylinderMesh_5xq2a")
-
-[node name="Shape" type="CollisionShape3D" parent="ThermalNorth" unique_id=2068859918]
-shape = SubResource("CylinderShape3D_uiigh")
 
 [node name="ThermalEast" type="Area3D" parent="." unique_id=2036777245 instance=ExtResource("2_b1ak2")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12, 6, 0)
@@ -138,23 +106,11 @@ collision_layer = 2
 collision_mask = 0
 script = ExtResource("3_mu1un")
 
-[node name="Core" type="MeshInstance3D" parent="ThermalEast" unique_id=883625336]
-mesh = SubResource("CylinderMesh_5xq2a")
-
-[node name="Shape" type="CollisionShape3D" parent="ThermalEast" unique_id=734369922]
-shape = SubResource("CylinderShape3D_uiigh")
-
 [node name="ThermalSouth" type="Area3D" parent="." unique_id=1946418633 instance=ExtResource("2_b1ak2")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 6, 12)
 collision_layer = 2
 collision_mask = 0
 script = ExtResource("3_mu1un")
-
-[node name="Core" type="MeshInstance3D" parent="ThermalSouth" unique_id=1738329757]
-mesh = SubResource("CylinderMesh_5xq2a")
-
-[node name="Shape" type="CollisionShape3D" parent="ThermalSouth" unique_id=1255677116]
-shape = SubResource("CylinderShape3D_uiigh")
 
 [node name="GoalRing" type="Area3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 8, -40)

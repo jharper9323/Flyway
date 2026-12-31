@@ -68,10 +68,10 @@ func _ready() -> void:
 
 	generator = AudioStreamGenerator.new()
 	generator.mix_rate = int(SAMPLE_RATE)
-	generator.buffer_length_msec = 500
+	generator.buffer_length = 0.5
 	player.stream = generator
+	player.play()
 	playback = player.get_stream_playback()
-	player.playing = true
 
 	_update_wind_params()
 
@@ -80,8 +80,8 @@ func _process(_delta: float) -> void:
 		return
 
 	# Keep the generator buffer filled so the mixer never underruns.
-	var available: int = playback.get_available_frames()
-	for _ in range(available):
+	var available: int = playback.get_frames_available()
+	for _i in range(available):
 		var frame: Vector2 = _mix_frame()
 		playback.push_frame(frame)
 
