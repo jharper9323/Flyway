@@ -30,6 +30,7 @@ const DISCOVERY_TOTAL: int = 6
 @onready var discovery_label: Label = $DiscoveryLabel
 @onready var complete_timer: Timer = $CompleteTimer
 
+func _ready() -> void:
 	_player = get_node_or_null("../Player")
 	_create_hud_extras()
 	toast_label.text = ""
@@ -83,7 +84,7 @@ func _update_discovery(delta: float) -> void:
 	_discovery_remaining = maxf(_discovery_remaining - delta, 0.0)
 	discovery_label.modulate.a = clampf(_discovery_remaining / DISCOVERY_FADE_SEC, 0.0, 1.0)
 
-	func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> void:
+func _on_landmark_discovered(display_name: String, _world_position: Vector3) -> void:
 	if GameState.discover_landmark(display_name):
 		_update_counter()
 	discovery_label.text = "Discovered: %s" % display_name
