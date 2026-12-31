@@ -6,11 +6,16 @@ extends Node3D
 ## Everything is generated in code from the exported tuning values below, so the
 ## whole vista stays one editable node in the flight scene: gently rolling marsh
 ## shelves and dry spruce/tamarack ridges, a shallow tinted water plane with a
-## winding river bend, scattered wetland props and the crane nest landmark.
+## winding river bend, scattered wetland props, the crane nest landmark and the
+## four sightseeing landmarks arranged by real-world compass direction.
 ##
-## Gameplay is untouched: props are visual-only, the terrain collider only sits
+## Gameplay is untouched: the scattered props are visual-only (the entrance sign
+## and delta tower also carry a box collider), the terrain collider only sits
 ## below the flight corridor, and nothing here changes the player, camera, wind
 ## currents, thermals or goal ring.
+
+## Fired the first time the bird flies close to a landmark, so the HUD can name it.
+signal landmark_discovered(display_name: String, world_position: Vector3)
 
 const MODEL_SPRUCE: String = "res://assets/models/spruce_tree.glb"
 const MODEL_TAMARACK: String = "res://assets/models/tamarack_tree.glb"
@@ -18,6 +23,32 @@ const MODEL_CATTAILS: String = "res://assets/models/cattails.glb"
 const MODEL_ROCK: String = "res://assets/models/marsh_rock.glb"
 const MODEL_DRIFTWOOD: String = "res://assets/models/driftwood_log.glb"
 const MODEL_NEST: String = "res://assets/models/crane_nest_mound.glb"
+const MODEL_PARK_SIGN: String = "res://assets/models/park_sign.glb"
+const MODEL_KARST: String = "res://assets/models/karst_sinkhole.glb"
+const MODEL_SALT_PLAINS: String = "res://assets/models/salt_plains.glb"
+const MODEL_DELTA_TOWER: String = "res://assets/models/delta_tower.glb"
+
+## How far a landmark base sinks into its pad, hiding the seam against the terrain.
+const LANDMARK_GROUND_SINK: float = 0.04
+
+## One sightseeing landmark: which model stands where, how big it is, and whether
+## it is solid enough to collide with.
+class Landmark:
+	var display_name: String
+	var node_name: String
+	var model_path: String
+	## World XZ on the terrain grid; -Z is north, +Z south, -X west, +X east.
+	var position: Vector2
+	var yaw_deg: float
+	var scale: float
+	## Radius of the flat pad the terrain blends under the model, in metres.
+	var pad_radius: float
+	## Minimum pad height above the water line, so a clearing never floods.
+	var pad_above_water: float
+	## Solid landmarks get a box collider so the bird cannot fly through them.
+	var solid: bool
+	## Terrain height of the pad, sampled once the vista is configured.
+	var pad_height: float = 0.0
 
 ## Spawn plus goal-ring stopovers, in world XZ. Tall props keep clear of this line.
 const FLIGHT_CORRIDOR := [
@@ -118,12 +149,48 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 ## Nest flat height, relative to the water line.
 @export var nest_flat_above_water: float = 0.32
 
+@export_group("Sightseeing Landmarks")
+## Every landmark below uses one compass frame: -Z is north, +Z south, -X west,
+## +X east. Sizes are tuned against the ~6 m spruce/tamarack and the 3.4 m
+## wingspan of the Whooping Crane, so the props read at bird scale.
+##
+## Park entrance sign on the northeastern Highway 5 boundary, close enough to the
+## nest spawn to read on takeoff but well clear of the northbound corridor.
+@export var park_sign_position: Vector2 = Vector2(14.5, -15.5)
+@export var park_sign_scale: float = 1.7
+@export var park_sign_yaw_deg: float = -43.0
+## Karst sinkhole clearing inside the northeastern spruce/tamarack ridge.
+@export var karst_position: Vector2 = Vector2(40.0, -32.0)
+@export var karst_scale: float = 1.6
+@export var karst_yaw_deg: float = 20.0
+## Salt plains clearing west-southwest of the entrance and nest mound.
+@export var salt_plains_position: Vector2 = Vector2(-48.0, 16.0)
+@export var salt_plains_scale: float = 1.6
+@export var salt_plains_yaw_deg: float = -15.0
+## Delta tower on the southern river bend, straight down the migration axis.
+@export var delta_tower_position: Vector2 = Vector2(18.0, 98.0)
+@export var delta_tower_scale: float = 1.5
+@export var delta_tower_yaw_deg: float = 0.0
+## How close the bird must fly to a landmark to discover it, in metres.
+@export var landmark_discovery_radius: float = 18.0
+## Height above a landmark base of the discovery sphere's centre.
+@export var landmark_discovery_height: float = 6.0
+## Scattered props keep this far outside every landmark pad.
+@export var landmark_clearance: float = 3.0
+## Width of the slope that blends each flat pad back into the rolling marsh.
+@export var landmark_pad_falloff: float = 6.0
+
 var _rolling := FastNoiseLite.new()
 var _hummocks := FastNoiseLite.new()
 var _species := FastNoiseLite.new()
+var _landmarks: Array[Landmark] = []
+## (x, z, radius, height) of every flattened landmark pad.
+var _landmark_pads: PackedVector4Array = PackedVector4Array()
+var _discovered: Dictionary = {}
 
 func _ready() -> void:
 	_configure_noise()
+	_configure_landmarks()
 	_build_terrain()
 	_build_water()
 	_populate()
@@ -141,6 +208,48 @@ func _configure_noise() -> void:
 
 	_species.seed = scatter_seed + 2
 	_species.frequency = 0.035
+
+## Builds the landmark list and samples every pad height from the bare terrain
+## before any pad is applied, so neighbouring pads never stack their flattening.
+func _configure_landmarks() -> void:
+	_landmarks = [
+		_make_landmark("Wood Buffalo Entrance", "ParkSign", MODEL_PARK_SIGN, park_sign_position, park_sign_yaw_deg, park_sign_scale, 5.0, 0.30, true),
+		_make_landmark("Karst Sinkhole", "KarstSinkhole", MODEL_KARST, karst_position, karst_yaw_deg, karst_scale, 11.0, 0.0, false),
+		_make_landmark("Salt Plains", "SaltPlains", MODEL_SALT_PLAINS, salt_plains_position, salt_plains_yaw_deg, salt_plains_scale, 16.0, 0.40, false),
+		_make_landmark("Peace–Athabasca Delta Tower", "DeltaTower", MODEL_DELTA_TOWER, delta_tower_position, delta_tower_yaw_deg, delta_tower_scale, 6.0, 0.55, true),
+	]
+	for landmark in _landmarks:
+		var ground := _height_at(landmark.position.x, landmark.position.y)
+		landmark.pad_height = maxf(ground, water_level + landmark.pad_above_water)
+	for landmark in _landmarks:
+		_landmark_pads.append(Vector4(
+			landmark.position.x, landmark.position.y, landmark.pad_radius, landmark.pad_height
+		))
+
+## Arguments follow Landmark's fields: name, node name, model, XZ, yaw, scale,
+## pad radius, pad height above the water line, solid.
+func _make_landmark(
+	display_name: String,
+	node_name: String,
+	model_path: String,
+	position: Vector2,
+	yaw_deg: float,
+	scale: float,
+	pad_radius: float,
+	pad_above_water: float,
+	solid: bool
+) -> Landmark:
+	var landmark := Landmark.new()
+	landmark.display_name = display_name
+	landmark.node_name = node_name
+	landmark.model_path = model_path
+	landmark.position = position
+	landmark.yaw_deg = yaw_deg
+	landmark.scale = scale
+	landmark.pad_radius = pad_radius
+	landmark.pad_above_water = pad_above_water
+	landmark.solid = solid
+	return landmark
 
 ## Terrain height at a world XZ, shared by the mesh, the collider and prop placement.
 func _height_at(x: float, z: float) -> float:
@@ -169,7 +278,19 @@ func _height_at(x: float, z: float) -> float:
 	var nest_blend := 1.0 - smoothstep(nest_flat_radius * 0.5, nest_flat_radius, (Vector2(x, z) - nest_position).length())
 	height = lerpf(height, nest_flat, nest_blend)
 
+	# Landmarks sit on level pads so their bases meet the ground without a seam.
+	for pad in _landmark_pads:
+		var pad_blend := 1.0 - smoothstep(pad.z, pad.z + landmark_pad_falloff, (Vector2(x, z) - Vector2(pad.x, pad.y)).length())
+		height = lerpf(height, pad.w, pad_blend)
+
 	return clampf(height, water_level - 1.6, max_terrain_height)
+
+## Distance from a world XZ to the nearest landmark pad edge; negative inside a pad.
+func _landmark_clearance_at(x: float, z: float) -> float:
+	var closest := INF
+	for pad in _landmark_pads:
+		closest = minf(closest, (Vector2(x, z) - Vector2(pad.x, pad.y)).length() - pad.z)
+	return closest
 
 ## Distance from a world XZ to the flight corridor polyline.
 func _corridor_distance(x: float, z: float) -> float:
@@ -288,6 +409,7 @@ func _populate() -> void:
 	_place_rocks(rng)
 	_place_driftwood(rng)
 	_place_nest()
+	_place_landmarks()
 
 func _place_trees() -> void:
 	var spruce: Array[Transform3D] = []
@@ -325,6 +447,8 @@ func tree_slots() -> Array[Transform3D]:
 				continue
 			if _corridor_distance(px, pz) < tree_corridor_clearance:
 				continue
+			if _landmark_clearance_at(px, pz) < landmark_clearance:
+				continue
 			var scale := rng.randf_range(tree_scale.x, tree_scale.y)
 			var basis := Basis.from_euler(Vector3(
 				rng.randf_range(-0.05, 0.05),
@@ -351,6 +475,8 @@ func _place_cattails(rng: RandomNumberGenerator) -> void:
 			# Reeds grow in the shallows either side of the water line.
 			if height < water_level - 0.5 or height > water_level + 0.25:
 				continue
+			if _landmark_clearance_at(px, pz) < landmark_clearance:
+				continue
 			var scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
 			var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * scale)
 			candidates.append(Transform3D(basis, Vector3(px, height - 0.05, pz)))
@@ -374,6 +500,8 @@ func _place_rocks(rng: RandomNumberGenerator) -> void:
 			if height < water_level - 0.25 or height > water_level + 0.55:
 				continue
 			if Vector2(px, pz).length() < spawn_flat_radius * 0.7:
+				continue
+			if _landmark_clearance_at(px, pz) < landmark_clearance:
 				continue
 			var scale := rng.randf_range(rock_scale.x, rock_scale.y)
 			var basis := Basis.from_euler(Vector3(
@@ -403,6 +531,8 @@ func _place_driftwood(rng: RandomNumberGenerator) -> void:
 			if height < water_level + 0.02 or height > water_level + 0.8:
 				continue
 			if Vector2(px, pz).length() < spawn_flat_radius * 0.6:
+				continue
+			if _landmark_clearance_at(px, pz) < landmark_clearance:
 				continue
 			var scale := rng.randf_range(driftwood_scale.x, driftwood_scale.y)
 			# The log is authored lying along X; yaw it and roll it slightly so
@@ -438,6 +568,99 @@ func _place_nest() -> void:
 		Vector3(nest_position.x, height - 0.08, nest_position.y)
 	)
 	add_child(model)
+
+## Places each sightseeing landmark on its flat pad, with a box collider for the
+## solid ones and a proximity area that reports the discovery to the HUD.
+func _place_landmarks() -> void:
+	for landmark in _landmarks:
+		_place_landmark(landmark)
+
+func _place_landmark(landmark: Landmark) -> void:
+	var model := _instantiate_model(landmark.model_path)
+	if model == null:
+		return
+	var ground := _height_at(landmark.position.x, landmark.position.y)
+	var basis := Basis(Vector3.UP, deg_to_rad(landmark.yaw_deg)).scaled(Vector3.ONE * landmark.scale)
+
+	var root := Node3D.new()
+	root.name = landmark.node_name
+	root.transform = Transform3D(basis, Vector3(landmark.position.x, ground - LANDMARK_GROUND_SINK, landmark.position.y))
+	model.name = "Model"
+	root.add_child(model)
+	add_child(root)
+
+	if landmark.solid:
+		_add_landmark_collision(landmark, model, basis, ground)
+	_add_landmark_discovery(landmark, ground)
+
+## Solid landmarks get one box around the model's bounds, in world space, so the
+## bird bumps into the sign and tower instead of flying through them.
+func _add_landmark_collision(landmark: Landmark, model: Node3D, basis: Basis, ground: float) -> void:
+	var bounds := _model_bounds(model)
+	if bounds.size.is_zero_approx():
+		return
+	var centre := bounds.get_center()
+	var box := BoxShape3D.new()
+	box.size = bounds.size * landmark.scale
+	var collision := CollisionShape3D.new()
+	collision.name = "Shape"
+	collision.shape = box
+
+	var body := StaticBody3D.new()
+	body.name = landmark.node_name + "Body"
+	body.add_child(collision)
+	body.transform = Transform3D(
+		Basis(Vector3.UP, deg_to_rad(landmark.yaw_deg)),
+		Vector3(landmark.position.x, ground - LANDMARK_GROUND_SINK + centre.y * landmark.scale, landmark.position.y)
+			+ basis * Vector3(centre.x, 0.0, centre.z)
+	)
+	add_child(body)
+
+## Sphere the bird has to enter to discover the landmark. Fires once per landmark.
+func _add_landmark_discovery(landmark: Landmark, ground: float) -> void:
+	var sphere := SphereShape3D.new()
+	sphere.radius = landmark_discovery_radius
+	var collision := CollisionShape3D.new()
+	collision.name = "Shape"
+	collision.shape = sphere
+
+	var area := Area3D.new()
+	area.name = landmark.node_name + "Discovery"
+	area.collision_layer = 0
+	area.collision_mask = 1
+	area.position = Vector3(
+		landmark.position.x, ground + landmark_discovery_height, landmark.position.y
+	)
+	area.add_child(collision)
+	area.body_entered.connect(_on_landmark_body_entered.bind(landmark))
+	add_child(area)
+
+func _on_landmark_body_entered(body: Node3D, landmark: Landmark) -> void:
+	if not body is CharacterBody3D or _discovered.has(landmark.display_name):
+		return
+	_discovered[landmark.display_name] = true
+	landmark_discovered.emit(landmark.display_name, Vector3(
+		landmark.position.x, landmark.pad_height, landmark.position.y
+	))
+
+## Axis-aligned bounds of an instantiated model, in its own local space.
+func _model_bounds(root: Node3D) -> AABB:
+	var boxes: Array[AABB] = []
+	_collect_bounds(root, Transform3D.IDENTITY, boxes)
+	if boxes.is_empty():
+		return AABB()
+	var bounds := boxes[0]
+	for i in range(1, boxes.size()):
+		bounds = bounds.merge(boxes[i])
+	return bounds
+
+func _collect_bounds(node: Node3D, xform: Transform3D, boxes: Array[AABB]) -> void:
+	var transform := xform * node.transform
+	if node is MeshInstance3D and node.mesh != null:
+		boxes.append(transform * node.get_aabb())
+	for child in node.get_children():
+		if child is Node3D:
+			_collect_bounds(child, transform, boxes)
 
 func _add_multimesh(node_name: String, model_path: String, transforms: Array[Transform3D], cast_shadow: bool) -> void:
 	if transforms.is_empty():
