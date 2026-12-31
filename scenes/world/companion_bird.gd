@@ -15,6 +15,10 @@ const COMPANION_SCALE: float = 0.85
 @export var recruit_radius: float = 8.0
 ## Unique id used so recruiting the same companion twice does not double-count.
 @export var companion_id: String = ""
+## Starts already flying in the player's formation. Stopover scenes that hand the
+## run over use this to bring the existing GameState.flock_count companions along
+## without re-recruiting them.
+@export var starts_in_flock: bool = false
 ## V-formation slots, relative to the player's basis (+Z behind, +Y up).
 ## Widened and staggered so wingtips clear the player bird and each other:
 ## the side slots are farther out and back, while the rear wing sits higher
@@ -98,6 +102,11 @@ func _ready() -> void:
 		if _collision_shape != null and _collision_shape.shape is SphereShape3D:
 			_collision_shape.shape.radius = recruit_radius
 	_collect_wings(_model if _model != null else self)
+	if starts_in_flock:
+		# Already counted in GameState.flock_count: join the formation directly so
+		# the arrival scene does not re-recruit (or double count) the flock.
+		_joined = true
+		_phase = Phase.FOLLOW
 
 func _process(delta: float) -> void:
 	_idle_phase += delta * 2.0

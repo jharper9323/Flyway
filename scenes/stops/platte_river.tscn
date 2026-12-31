@@ -1,0 +1,123 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/player/bird_player.tscn" id="1_player"]
+[ext_resource type="Script" path="res://scenes/ui/flight_hud.gd" id="2_hud"]
+[ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="3_pause"]
+[ext_resource type="PackedScene" path="res://scenes/ui/migration_journal.tscn" id="4_journal"]
+[ext_resource type="Script" path="res://scripts/world/platte_river_vista.gd" id="5_vista"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_platte"]
+sky_top_color = Color(0.21, 0.25, 0.44, 1)
+sky_horizon_color = Color(0.98, 0.62, 0.33, 1)
+sky_curve = 0.15
+ground_bottom_color = Color(0.24, 0.18, 0.13, 1)
+ground_horizon_color = Color(0.86, 0.55, 0.29, 1)
+ground_curve = 0.05
+sun_angle_max = 22.0
+sun_curve = 0.12
+
+[sub_resource type="Sky" id="Sky_platte"]
+sky_material = SubResource("ProceduralSkyMaterial_platte")
+
+[sub_resource type="Environment" id="Environment_platte"]
+background_mode = 2
+sky = SubResource("Sky_platte")
+ambient_light_source = 3
+ambient_light_energy = 0.55
+tonemap_mode = 3
+tonemap_white = 6.0
+ssr_enabled = true
+ssr_max_steps = 48
+ssr_fade_in = 0.2
+ssr_fade_out = 2.0
+glow_enabled = true
+glow_intensity = 0.45
+glow_bloom = 0.08
+glow_hdr_threshold = 1.0
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.96, 0.68, 0.4, 1)
+fog_light_energy = 1.1
+fog_sun_scatter = 0.5
+fog_aerial_perspective = 0.4
+fog_sky_affect = 0.2
+fog_height = 1.0
+fog_depth_begin = 60.0
+fog_depth_end = 380.0
+fog_depth_curve = 0.65
+use_debanding = true
+
+[node name="PlatteRiver" type="Node3D"]
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0, 0, 1, 0.1045, 0.9945, 0, -0.9945, 0.1045, 0, 0, 0, 0)
+light_color = Color(1, 0.72, 0.42, 1)
+light_energy = 1.8
+shadow_enabled = true
+shadow_bias = 0.05
+shadow_normal_bias = 1.5
+shadow_blur = 1.2
+light_angular_distance = 1.4
+directional_shadow_mode = 2
+directional_shadow_blend_splits = true
+directional_shadow_max_distance = 200.0
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_platte")
+
+[node name="PlatteRiverVista" type="Node3D" parent="."]
+script = ExtResource("5_vista")
+
+[node name="Player" type="CharacterBody3D" parent="." instance=ExtResource("1_player")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 16, -104)
+; Glide in from the north over the braided river, already at cruise speed.
+gravity_trim = 1.1
+
+[node name="HUD" type="CanvasLayer" parent="."]
+script = ExtResource("2_hud")
+discovery_total = 4
+
+[node name="InfoLabel" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 560.0
+offset_bottom = 116.0
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0.02, 0.04, 0.06, 0.9)
+theme_override_constants/outline_size = 6
+theme_override_font_sizes/font_size = 18
+text = "Species: Whooping Crane"
+
+[node name="ToastLabel" type="Label" parent="HUD"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 124.0
+offset_bottom = 172.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(1, 0.9, 0.66, 1)
+theme_override_colors/font_outline_color = Color(0.02, 0.04, 0.06, 0.9)
+theme_override_constants/outline_size = 8
+theme_override_font_sizes/font_size = 30
+text = ""
+horizontal_alignment = 1
+
+[node name="DiscoveryLabel" type="Label" parent="HUD"]
+anchors_preset = 10
+anchor_right = 1.0
+offset_top = 178.0
+offset_bottom = 216.0
+grow_horizontal = 2
+theme_override_colors/font_color = Color(1, 0.88, 0.7, 1)
+theme_override_colors/font_outline_color = Color(0.02, 0.04, 0.06, 0.9)
+theme_override_constants/outline_size = 7
+theme_override_font_sizes/font_size = 22
+text = ""
+horizontal_alignment = 1
+
+[node name="CompleteTimer" type="Timer" parent="HUD"]
+wait_time = 1.6
+one_shot = true
+
+[node name="PauseMenu" parent="." instance=ExtResource("3_pause")]
+
+[node name="MigrationJournal" parent="." instance=ExtResource("4_journal")]
