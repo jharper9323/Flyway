@@ -9,10 +9,17 @@ signal current_stop_index_changed(index: int)
 signal stop_advanced(stop_name: String, stop_index: int)
 ## Emitted when the bird flies through the goal ring at the final stopover.
 signal migration_completed
+## Emitted the first time the bird rests on a Golden Hour viewpoint; `landmark_name`
+## is the landmark it overlooks and `fact` is that postcard's one-line park fact.
+signal postcard_unlocked(landmark_name: String, fact: String)
+## Emitted when a rare feather or pebble is picked up; `count` is 1..RARE_COLLECTIBLE_TOTAL.
+signal rare_collectible_collected(display_name: String, count: int)
 
 const DEFAULT_SPECIES_PATH: String = "res://data/birds/arctic_tern.tres"
 ## Fallback flyway, used when the active species does not define its own stopovers.
 const MIGRATION_ROUTE := ["Arctic Tundra", "Coastal Wetlands", "Southern Estuary"]
+## Rare feathers and pebbles hidden around the Wood Buffalo stopover.
+const RARE_COLLECTIBLE_TOTAL: int = 5
 
 ## Bird species currently being flown (null until a species is selected).
 @export var active_species: BirdSpecies = null
@@ -22,6 +29,16 @@ const MIGRATION_ROUTE := ["Arctic Tundra", "Coastal Wetlands", "Southern Estuary
 var migration_elapsed_sec: float = 0.0
 ## Landmark display names discovered this run (in memory).
 var discovered_landmarks: Array[String] = []
+## Golden Hour postcard facts keyed by landmark name, plus the discovery order the
+## journal lists them in.
+var postcards: Dictionary = {}
+var postcard_order: Array[String] = []
+## Rare feathers and pebbles found so far: their display names, in pickup order,
+## and the matching ids so a collectible never counts twice.
+var rare_collectibles: Array[String] = []
+var rare_collectible_ids: Array[String] = []
+## Number of rare collectibles found (0..RARE_COLLECTIBLE_TOTAL).
+var rare_collectibles_count: int = 0
 
 var _clock_running: bool = false
 
@@ -137,6 +154,41 @@ func discover_landmark(display_name: String) -> bool:
 		return false
 	discovered_landmarks.append(display_name)
 	return true
+
+## Stores a Golden Hour postcard the first time its viewpoint is rested on.
+## Returns false when the landmark already has one, so the camera pan can stay
+## repeatable while the journal entry only lands once.
+func unlock_postcard(landmark_name: String, fact: String) -> bool:
+	if landmark_name.is_empty() or postcards.has(landmark_name):
+		return false
+	postcards[landmark_name] = fact
+	postcard_order.append(landmark_name)
+	postcard_unlocked.emit(landmark_name, fact)
+	return true
+
+## Landmark names with a postcard, in the order the player unlocked them.
+func get_postcard_names() -> PackedStringArray:
+	return PackedStringArray(postcard_order)
+
+func get_postcard_fact(landmark_name: String) -> String:
+	return String(postcards.get(landmark_name, ""))
+
+## Records a rare feather or pebble. Returns false when the id was already found,
+## so re-entering a pickup area can never double count it.
+func collect_rare_collectible(collectible_id: String, display_name: String) -> bool:
+	if collectible_id.is_empty() or collectible_id in rare_collectible_ids:
+		return false
+	rare_collectible_ids.append(collectible_id)
+	rare_collectibles.append(display_name)
+	rare_collectibles_count = mini(rare_collectibles_count + 1, RARE_COLLECTIBLE_TOTAL)
+	rare_collectible_collected.emit(display_name, rare_collectibles_count)
+	return true
+
+func has_rare_collectible(collectible_id: String) -> bool:
+	return collectible_id in rare_collectible_ids
+
+func is_rare_collection_complete() -> bool:
+	return rare_collectibles_count >= RARE_COLLECTIBLE_TOTAL
 
 func _find_bird() -> Node:
 	var tree := get_tree()

@@ -34,6 +34,16 @@ const MODEL_BEAVER_DAM: String = "res://assets/models/beaver_dam.glb"
 ## How far a landmark base sinks into its pad, hiding the seam against the terrain.
 const LANDMARK_GROUND_SINK: float = 0.04
 
+## Golden Hour postcard facts, keyed by landmark node name. Each is one real-world
+## Wood Buffalo fact, unlocked by resting on that landmark's viewpoint and listed
+## in the migration journal.
+const POSTCARD_FACTS := {
+	"SaltPlains": "The Salt Plains are a broad natural salt flat in Wood Buffalo, where mineral springs push brine up through the muskeg and leave white mineral crusts behind.",
+	"DeltaTower": "The Peace–Athabasca Delta below the tower is one of the world's largest inland freshwater deltas, a maze of lakes and channels fed by two great rivers.",
+	"KarstSinkhole": "Wood Buffalo sits on a karst landscape of gypsum and limestone, where groundwater slowly dissolves the rock into sinkholes and caves.",
+	"BeaverDam": "Wood Buffalo is home to the world's largest beaver dam, roughly 850 metres long, which went unnoticed until satellite images revealed it in 2007.",
+}
+
 ## Collision layers for generated surfaces. Terrain is the default layer 1, the
 ## crane nest is layer 4, and the two tall landmark bodies use layers 8/16 so
 ## BirdPlayer can collide with them while keeping them out of its ground probe
@@ -247,6 +257,25 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export var bison_discovery_radius: float = 30.0
 @export var bison_discovery_height: float = 7.0
 
+@export_group("Golden Hour Viewpoints")
+## Seconds the bird must rest on a viewpoint before the camera pan and postcard.
+@export var viewpoint_linger_seconds: float = 1.2
+## How close to the marker a resting bird still counts as being on the viewpoint.
+@export var viewpoint_linger_radius: float = 9.0
+## Camera pan: ease onto the landmark, hold the framing, then ease back to the bird.
+@export var viewpoint_pan_in_sec: float = 1.0
+@export var viewpoint_pan_hold_sec: float = 1.6
+@export var viewpoint_pan_out_sec: float = 1.1
+## How far from the landmark the shot sits, and how high above it.
+@export var viewpoint_frame_distance: float = 30.0
+@export var viewpoint_frame_height: float = 10.0
+## Radius of the stacked stones that mark each viewpoint, in metres.
+@export var viewpoint_marker_radius: float = 0.30
+
+@export_group("Rare Collectibles")
+## How close the bird must come to pick up a hidden feather or pebble, in metres.
+@export var rare_pickup_radius: float = 2.6
+
 var _rolling := FastNoiseLite.new()
 var _hummocks := FastNoiseLite.new()
 var _species := FastNoiseLite.new()
@@ -264,12 +293,16 @@ var _water_holes: PackedVector3Array = PackedVector3Array()
 ## Lowest terrain height the mesh may reach, lowered for any deep cut-out.
 var _terrain_floor: float = 0.0
 var _discovered: Dictionary = {}
+## Cinematic camera shared by the Golden Hour viewpoints.
+var _golden_hour_camera: GoldenHourCamera = null
 
 func _ready() -> void:
 	_terrain_floor = water_level - 1.6
 	_configure_noise()
 	_configure_landmarks()
+	_create_golden_hour_camera()
 	_create_perches()
+	_create_viewpoints()
 	_build_terrain()
 	_build_water()
 	_populate()
@@ -622,6 +655,7 @@ func _populate() -> void:
 	_place_landmarks()
 	_place_beaver_dam_cattails(rng)
 	_place_bison_herds()
+	_place_rare_collectibles()
 
 func _place_trees() -> void:
 	var spruce: Array[Transform3D] = []
@@ -809,12 +843,15 @@ func _create_perches() -> void:
 	var delta := _landmark_named("DeltaTower")
 	if delta != null:
 		var surface_y := delta.pad_height - LANDMARK_GROUND_SINK + 8.45 * delta.scale + 0.02
-		_add_perch(
+		# The roof is the tower's railing viewpoint: it already overlooked the delta,
+		# so it is promoted in place instead of growing a second marker.
+		_add_viewpoint(
 			"Delta Tower",
 			Vector3(delta.position.x, surface_y, delta.position.y),
 			deg_to_rad(delta.yaw_deg),
 			22.0,
-			2.6
+			delta,
+			Vector3(delta.position.x, delta.pad_height, delta.position.y)
 		)
 	var sign := _landmark_named("ParkSign")
 	if sign != null:
@@ -845,6 +882,214 @@ func _add_perch(
 	perch.stamina_regen_multiplier = stamina_multiplier
 	perch.add_to_group("perch_points")
 	add_child(perch)
+
+## The Golden Hour camera lives on the vista so the whole stopover stays one node.
+func _create_golden_hour_camera() -> void:
+	_golden_hour_camera = GoldenHourCamera.new()
+	_golden_hour_camera.name = "GoldenHourCamera"
+	_golden_hour_camera.pan_in_sec = viewpoint_pan_in_sec
+	_golden_hour_camera.hold_sec = viewpoint_pan_hold_sec
+	_golden_hour_camera.pan_out_sec = viewpoint_pan_out_sec
+	_golden_hour_camera.frame_distance = viewpoint_frame_distance
+	_golden_hour_camera.frame_height = viewpoint_frame_height
+	add_child(_golden_hour_camera)
+
+## Scenic perches over the salt plains, the karst bowl and the beaver dam. The
+## delta tower's existing roof perch becomes the fourth one in `_create_perches`.
+func _create_viewpoints() -> void:
+	var salt := _landmark_named("SaltPlains")
+	if salt != null:
+		# On the grassy rim of the pan, turned back across the salt crust.
+		var spot := salt.position + Vector2(salt.pad_radius * 0.92, salt.pad_radius * 0.3)
+		_add_viewpoint(
+			"Salt Plains Overlook",
+			_viewpoint_on_ground("Salt Plains Overlook", spot),
+			deg_to_rad(-115.0),
+			18.0,
+			salt,
+			Vector3(salt.position.x, salt.pad_height, salt.position.y)
+		)
+	var karst := _landmark_named("KarstSinkhole")
+	if karst != null:
+		# Just outside the pit's blend ring: level ground for the cairn, with the
+		# bowl dropping away in front of it.
+		var rim := (karst.pit_radius + karst.pit_falloff) * karst.scale + 2.0
+		var spot := karst.position + Vector2(-rim * 0.7, rim * 0.7)
+		_add_viewpoint(
+			"Karst Sinkhole Rim",
+			_viewpoint_on_ground("Karst Sinkhole Rim", spot),
+			deg_to_rad(40.0),
+			16.0,
+			karst,
+			Vector3(karst.position.x, karst.pad_height - karst.pit_depth * karst.scale * 0.5, karst.position.y)
+		)
+	var dam := _landmark_named("BeaverDam")
+	if dam != null:
+		# On the shore at the dam's western end, looking east along the logs.
+		var spot := Vector2(
+			dam.position.x - dam.half_extents.x * 0.8,
+			dam.position.y + dam.half_extents.y + 2.0
+		)
+		_add_viewpoint(
+			"Beaver Dam Overlook",
+			_viewpoint_on_ground("Beaver Dam Overlook", spot),
+			deg_to_rad(90.0),
+			18.0,
+			dam,
+			Vector3(dam.position.x, dam.pad_height + 1.0, dam.position.y)
+		)
+
+## A viewpoint perch that also owns a Golden Hour postcard. It joins the same
+## "perch_points" group as the plain perches, so E still snaps the bird onto it.
+func _add_viewpoint(
+	display_name: String,
+	perch_position: Vector3,
+	yaw_rad: float,
+	prompt_radius: float,
+	landmark: Landmark,
+	focus_position: Vector3
+) -> void:
+	var viewpoint := GoldenHourViewpoint.new()
+	viewpoint.name = "Viewpoint_%s" % display_name.replace(" ", "_")
+	viewpoint.display_name = display_name
+	viewpoint.position = perch_position
+	viewpoint.rotation.y = yaw_rad
+	viewpoint.prompt_radius = prompt_radius
+	viewpoint.stamina_regen_multiplier = 2.6
+	viewpoint.landmark_name = landmark.display_name
+	viewpoint.postcard_fact = String(POSTCARD_FACTS.get(landmark.node_name, ""))
+	viewpoint.focus_position = focus_position
+	viewpoint.linger_radius = viewpoint_linger_radius
+	viewpoint.linger_seconds = viewpoint_linger_seconds
+	viewpoint.add_to_group("perch_points")
+	viewpoint.viewpoint_entered.connect(_on_viewpoint_entered)
+	add_child(viewpoint)
+
+## Drops the cairn for a ground viewpoint and returns the perch origin on top of it.
+func _viewpoint_on_ground(display_name: String, spot: Vector2) -> Vector3:
+	var ground := _ground_or_water(spot, 0.05)
+	var marker_top := _add_viewpoint_marker(Vector3(spot.x, ground, spot.y), display_name)
+	return Vector3(spot.x, ground + marker_top + 0.02, spot.y)
+
+## A quiet trail cairn: three stacked flat stones with a small warm cap, so a
+## viewpoint reads as a place to rest without shouting over the marsh.
+func _add_viewpoint_marker(ground: Vector3, display_name: String) -> float:
+	var marker := Node3D.new()
+	marker.name = "ViewpointMarker_%s" % display_name.replace(" ", "_")
+	marker.position = ground
+	add_child(marker)
+
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.52, 0.50, 0.45)
+	stone.roughness = 0.9
+	var cap := StandardMaterial3D.new()
+	cap.albedo_color = Color(1.0, 0.92, 0.66)
+	cap.emission_enabled = true
+	cap.emission = Color(1.0, 0.82, 0.45)
+	cap.emission_energy_multiplier = 1.3
+
+	var heights := PackedFloat32Array([0.13, 0.12, 0.09])
+	var widths := PackedFloat32Array([1.0, 0.74, 0.5])
+	var base_y := 0.0
+	for index in heights.size():
+		var disc := CylinderMesh.new()
+		disc.radial_segments = 6
+		disc.top_radius = viewpoint_marker_radius * widths[index]
+		disc.bottom_radius = viewpoint_marker_radius * widths[index] * 1.1
+		disc.height = heights[index]
+		var stone_node := MeshInstance3D.new()
+		stone_node.name = "Stone%d" % (index + 1)
+		stone_node.mesh = disc
+		stone_node.material_override = cap if index == heights.size() - 1 else stone
+		stone_node.position.y = base_y + heights[index] * 0.5
+		stone_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		marker.add_child(stone_node)
+		base_y += heights[index]
+	return base_y
+
+func _on_viewpoint_entered(_landmark_name: String, focus_position: Vector3, perch_position: Vector3) -> void:
+	if _golden_hour_camera == null:
+		return
+	_golden_hour_camera.play_pan(focus_position, perch_position)
+
+## Five tucked-away finds: a pebble in the sinkhole bowl, a feather past the far
+## end of the dam, one under the tower, one out on the salt pan and one behind the
+## park sign. They are plain procedural meshes, so no new model file is needed.
+func _place_rare_collectibles() -> void:
+	var karst := _landmark_named("KarstSinkhole")
+	if karst != null:
+		# On the rim shelf just outside the bowl, so it rests on solid ground while
+		# still reading as "down by the sinkhole".
+		var rim := (karst.pit_radius + karst.pit_falloff) * karst.scale * 0.98
+		var spot := karst.position + Vector2(rim * 0.72, rim * 0.68)
+		_add_rare_collectible(
+			"emerald_pebble", "Emerald Pebble",
+			Vector3(spot.x, _ground_or_water(spot, 0.05), spot.y),
+			RareCollectible.MeshKind.PEBBLE
+		)
+	var dam := _landmark_named("BeaverDam")
+	if dam != null:
+		# Tucked behind the far end of the dam, on the downstream bank.
+		var spot := Vector2(
+			dam.position.x + dam.half_extents.x * 0.92,
+			dam.position.y - dam.half_extents.y - 2.0
+		)
+		_add_rare_collectible(
+			"lodge_feather", "Lodge Feather",
+			Vector3(spot.x, _ground_or_water(spot, 0.25), spot.y),
+			RareCollectible.MeshKind.FEATHER
+		)
+	var tower := _landmark_named("DeltaTower")
+	if tower != null:
+		# The tower's body collider wraps its whole model, so the find sits just
+		# outside that footprint, in the shade of the deck.
+		var bounds := _model_local_bounds(MODEL_DELTA_TOWER)
+		var half_span := maxf(absf(bounds.position.x), absf(bounds.end.x)) * tower.scale
+		var axis := Vector2(cos(deg_to_rad(tower.yaw_deg)), -sin(deg_to_rad(tower.yaw_deg)))
+		var spot := tower.position + axis * (half_span + 1.8)
+		_add_rare_collectible(
+			"tower_pebble", "Tower Pebble",
+			Vector3(spot.x, tower.pad_height + 0.85, spot.y),
+			RareCollectible.MeshKind.PEBBLE
+		)
+	var salt := _landmark_named("SaltPlains")
+	if salt != null:
+		# Out on the escarpment at the pan's western lip.
+		var spot := salt.position + Vector2(-salt.pad_radius * 0.78, salt.pad_radius * 0.45)
+		_add_rare_collectible(
+			"salt_feather", "Salt Crust Feather",
+			Vector3(spot.x, _ground_or_water(spot, 0.10), spot.y),
+			RareCollectible.MeshKind.FEATHER
+		)
+	var sign := _landmark_named("ParkSign")
+	if sign != null:
+		# Behind the entrance sign, where a arriving bird would not look first.
+		var spot := sign.position + Vector2(-3.2, 2.8)
+		_add_rare_collectible(
+			"trailhead_pebble", "Trailhead Pebble",
+			Vector3(spot.x, _ground_or_water(spot, 0.10) + 0.15, spot.y),
+			RareCollectible.MeshKind.PEBBLE
+		)
+
+func _add_rare_collectible(
+	collectible_id: String,
+	display_name: String,
+	position: Vector3,
+	kind: RareCollectible.MeshKind
+) -> void:
+	var collectible := RareCollectible.new()
+	collectible.name = "Rare_%s" % collectible_id
+	collectible.collectible_id = collectible_id
+	collectible.display_name = display_name
+	collectible.mesh_kind = kind
+	collectible.pickup_radius = rare_pickup_radius
+	collectible.position = position
+	add_child(collectible)
+
+## Terrain height at a world XZ, kept at least `above_water` over the water line so
+## a cairn or a find never sinks into the shallows.
+func _ground_or_water(spot: Vector2, above_water: float) -> float:
+	return maxf(_height_at(spot.x, spot.y), water_level + above_water)
 
 ## Places each sightseeing landmark on its flat pad, with a box collider for the
 ## solid ones and a proximity area that reports the discovery to the HUD.

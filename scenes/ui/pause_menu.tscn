@@ -73,6 +73,12 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 18
 text = "Resume"
 
+[node name="JournalButton" type="Button" parent="Menu/Center/Frame/Margin/VBox"]
+custom_minimum_size = Vector2(320, 44)
+layout_mode = 2
+theme_override_font_sizes/font_size = 18
+text = "Migration Journal"
+
 [node name="BirdSelectButton" type="Button" parent="Menu/Center/Frame/Margin/VBox"]
 custom_minimum_size = Vector2(320, 44)
 layout_mode = 2
@@ -89,5 +95,5 @@ text = "Quit"
 layout_mode = 2
 theme_override_colors/font_color = Color(0.62, 0.7, 0.78, 1)
 theme_override_font_sizes/font_size = 14
-text = "Esc resumes"
+text = "Esc resumes   ·   J opens the journal"
 horizontal_alignment = 1
