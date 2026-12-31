@@ -7,6 +7,10 @@ extends Area3D
 @export var strength: float = 14.0
 ## Stamina points restored per second inside the column.
 @export var stamina_refill: float = 40.0
+## Stable id for this thermal, used by the Catch the Draft chain bonus.
+@export var thermal_id: String = ""
+## Chain-tracking id; falls back to the node name when not set.
+var _chain_id: String = ""
 
 @export_group("Effects")
 @export var lift_upward: bool = true
@@ -19,12 +23,17 @@ func _ready() -> void:
 	monitorable = true
 	body_entered.connect(_on_body_entered)
 	body_exited.connect(_on_body_exited)
+	_chain_id = thermal_id if not thermal_id.is_empty() else name
 
 func _on_body_entered(body: Node3D) -> void:
 	if _body != null:
 		return
 	if body is CharacterBody3D:
 		_body = body
+		# Catch the Draft: extend the chain of unique thermals entered in a row.
+		var gs := _find_game_state()
+		if gs != null and gs.has_method("register_thermal_entry"):
+			gs.register_thermal_entry(_chain_id)
 
 func _on_body_exited(body: Node3D) -> void:
 	if body is CharacterBody3D and body == _body:

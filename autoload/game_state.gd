@@ -14,6 +14,12 @@ signal migration_completed
 signal postcard_unlocked(landmark_name: String, fact: String)
 ## Emitted when a rare feather or pebble is picked up; `count` is 1..RARE_COLLECTIBLE_TOTAL.
 signal rare_collectible_collected(display_name: String, count: int)
+## Emitted when a companion bird joins the flock; count is the new flock size.
+signal flock_joined(count: int)
+## Emitted when the thermal chain count changes.
+signal thermal_chain_changed(count: int)
+## Emitted when the player chains three unique thermals without landing or flapping.
+signal catch_the_draft_completed()
 
 const DEFAULT_SPECIES_PATH: String = "res://data/birds/arctic_tern.tres"
 ## Fallback flyway, used when the active species does not define its own stopovers.
@@ -39,6 +45,16 @@ var rare_collectibles: Array[String] = []
 var rare_collectible_ids: Array[String] = []
 ## Number of rare collectibles found (0..RARE_COLLECTIBLE_TOTAL).
 var rare_collectibles_count: int = 0
+## Companion birds that have joined the player's flock (Lost Flock bonus).
+var flock_count: int = 0
+## Companion ids already recruited, so a bird is never counted twice.
+var _joined_flock_ids: Array[String] = []
+## Consecutive unique thermals entered without landing or flapping (Catch the Draft bonus).
+var thermal_chain_count: int = 0
+## Thermal ids in the current chain, kept unique so re-entries don't double-count.
+var _thermal_chain: Array[String] = []
+## Whether the Catch the Draft bonus objective is already complete.
+var catch_the_draft_complete: bool = false
 
 var _clock_running: bool = false
 
@@ -189,6 +205,36 @@ func has_rare_collectible(collectible_id: String) -> bool:
 
 func is_rare_collection_complete() -> bool:
 	return rare_collectibles_count >= RARE_COLLECTIBLE_TOTAL
+
+## Recruits a companion bird into the flock. Safe to call more than once per bird.
+func join_flock(companion_id: String) -> int:
+	if companion_id in _joined_flock_ids:
+		return flock_count
+	_joined_flock_ids.append(companion_id)
+	flock_count = _joined_flock_ids.size()
+	flock_joined.emit(flock_count)
+	return flock_count
+
+## Registers the player entering a thermal, extending the Catch the Draft chain.
+## Re-entering a thermal already in the chain does not break or extend it.
+func register_thermal_entry(thermal_id: String) -> int:
+	if catch_the_draft_complete:
+		return thermal_chain_count
+	if thermal_id in _thermal_chain:
+		return thermal_chain_count
+	_thermal_chain.append(thermal_id)
+	thermal_chain_count = _thermal_chain.size()
+	thermal_chain_changed.emit(thermal_chain_count)
+	if thermal_chain_count >= 3:
+		catch_the_draft_complete = true
+		catch_the_draft_completed.emit()
+	return thermal_chain_count
+
+## Resets the thermal chain: landing, perching or flapping between thermals.
+func reset_thermal_chain() -> void:
+	_thermal_chain.clear()
+	thermal_chain_count = 0
+	thermal_chain_changed.emit(0)
 
 func _find_bird() -> Node:
 	var tree := get_tree()

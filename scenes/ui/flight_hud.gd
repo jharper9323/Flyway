@@ -24,6 +24,7 @@ var _transitioning: bool = false
 
 var _compass_label: Label = null
 var _counter_label: Label = null
+var _flock_label: Label = null
 var _perch_prompt_label: Label = null
 const DISCOVERY_TOTAL: int = 6
 
@@ -44,6 +45,8 @@ func _ready() -> void:
 			_player.took_off.connect(_on_took_off)
 		if _player.has_signal("landed"):
 			_player.landed.connect(_on_landed)
+		if _player.has_signal("flapped"):
+			_player.flapped.connect(_on_flapped)
 	toast_label.text = ""
 	toast_label.modulate.a = 0.0
 	discovery_label.text = ""
@@ -53,6 +56,10 @@ func _ready() -> void:
 	GameState.migration_completed.connect(_on_migration_completed)
 	GameState.postcard_unlocked.connect(_on_postcard_unlocked)
 	GameState.rare_collectible_collected.connect(_on_rare_collectible_collected)
+	if GameState.has_signal("flock_joined"):
+		GameState.flock_joined.connect(_on_flock_joined)
+	if GameState.has_signal("catch_the_draft_completed"):
+		GameState.catch_the_draft_completed.connect(_on_catch_the_draft_completed)
 	var vista := get_node_or_null("../WoodBuffaloVista")
 	if vista != null and vista.has_signal("landmark_discovered"):
 		vista.landmark_discovered.connect(_on_landmark_discovered)
@@ -64,6 +71,7 @@ func _process(delta: float) -> void:
 	_update_discovery(delta)
 	_update_compass()
 	_update_counter()
+	_update_flock()
 
 func _refresh() -> void:
 	var lines := PackedStringArray()
@@ -124,14 +132,32 @@ func _on_perch_prompt_changed(visible: bool, text: String) -> void:
 	_perch_prompt_label.text = text
 	_perch_prompt_label.modulate.a = 1.0 if visible else 0.0
 
-func _on_perched(perch_name: String) -> void:
-	_show_toast("Perched: %s" % perch_name)
-
 func _on_took_off() -> void:
 	_show_toast("Took off")
 
 func _on_landed() -> void:
 	_show_toast("Landed")
+	GameState.reset_thermal_chain()
+
+func _on_perched(perch_name: String) -> void:
+	_show_toast("Perched: %s" % perch_name)
+	GameState.reset_thermal_chain()
+
+func _on_flapped() -> void:
+	GameState.reset_thermal_chain()
+
+func _on_flock_joined(count: int) -> void:
+	_show_toast("Joined the flock! (%d / 3)" % [count])
+
+func _on_catch_the_draft_completed() -> void:
+	if not GameState.catch_the_draft_complete:
+		return
+	_show_toast("Bonus Complete: Catch the Draft!")
+
+func _update_flock() -> void:
+	if _flock_label == null:
+		return
+	_flock_label.text = "Flock: %d / 3" % GameState.flock_count
 
 func _on_stop_advanced(stop_name: String, _stop_index: int) -> void:
 	_show_toast("Arrived at %s" % stop_name)
@@ -199,6 +225,20 @@ func _create_hud_extras() -> void:
 	_counter_label.offset_top = -40.0
 	_counter_label.offset_bottom = -8.0
 	add_child(_counter_label)
+
+	_flock_label = Label.new()
+	_flock_label.text = "Flock: 0 / 3"
+	_flock_label.anchor_left = 0.0
+	_flock_label.anchor_top = 1.0
+	_flock_label.offset_left = 16.0
+	_flock_label.offset_right = 220.0
+	_flock_label.offset_top = -66.0
+	_flock_label.offset_bottom = -42.0
+	_flock_label.add_theme_font_size_override("font_size", 20)
+	_flock_label.add_theme_color_override("font_color", Color(0.9, 1, 0.85, 1))
+	_flock_label.add_theme_color_override("font_outline_color", Color(0.02, 0.04, 0.06, 0.9))
+	_flock_label.add_theme_constant_override("outline_size", 6)
+	add_child(_flock_label)
 
 	# Contextual perch prompt, shown by BirdPlayer when an elevated perch is near.
 	_perch_prompt_label = Label.new()

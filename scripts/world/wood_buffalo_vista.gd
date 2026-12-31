@@ -30,6 +30,8 @@ const MODEL_KARST: String = "res://assets/models/karst_sinkhole.glb"
 const MODEL_SALT_PLAINS: String = "res://assets/models/salt_plains.glb"
 const MODEL_DELTA_TOWER: String = "res://assets/models/delta_tower.glb"
 const MODEL_BEAVER_DAM: String = "res://assets/models/beaver_dam.glb"
+## Lone companion birds the player can recruit into a trailing flock (Lost Flock bonus).
+const COMPANION_SCENE_PATH: String = "res://scenes/world/companion_bird.tscn"
 
 ## How far a landmark base sinks into its pad, hiding the seam against the terrain.
 const LANDMARK_GROUND_SINK: float = 0.04
@@ -655,6 +657,7 @@ func _populate() -> void:
 	_place_landmarks()
 	_place_beaver_dam_cattails(rng)
 	_place_bison_herds()
+	_place_companion_birds()
 	_place_rare_collectibles()
 
 func _place_trees() -> void:
@@ -1260,6 +1263,41 @@ func _place_bison_herds() -> void:
 			volume,
 			"WoodBisonHerd%d" % (index + 1)
 		)
+
+## Places three lone companion birds at quiet corners of the park for the Lost
+## Flock bonus: the Salt Plains edge, the Karst Sinkhole rim and the Beaver Dam
+## marsh. Each recruits into a trailing V-formation when the player approaches.
+func _place_companion_birds() -> void:
+	var specs := [
+		{
+			"companion_id": "FlockSaltPlains",
+			"position": Vector2(salt_plains_position.x - 10.0, salt_plains_position.y + 10.0),
+			"slot": Vector3(-2.5, 0.5, 5.0),
+		},
+		{
+			"companion_id": "FlockKarstSinkhole",
+			"position": Vector2(karst_position.x + 8.0, karst_position.y - 12.0),
+			"slot": Vector3(2.5, 0.5, 5.0),
+		},
+		{
+			"companion_id": "FlockBeaverDam",
+			"position": Vector2(beaver_dam_position.x - 16.0, beaver_dam_position.y + 8.0),
+			"slot": Vector3(0.0, 1.0, 7.0),
+		},
+	]
+	for spec in specs:
+		var scene := load(COMPANION_SCENE_PATH) as PackedScene
+		if scene == null:
+			push_warning("WoodBuffaloVista: missing companion scene %s" % COMPANION_SCENE_PATH)
+			continue
+		var companion := scene.instantiate() as CompanionBird
+		if companion == null:
+			continue
+		companion.companion_id = spec["companion_id"]
+		companion.slot = spec["slot"]
+		var height := _height_at(spec["position"].x, spec["position"].y)
+		companion.position = Vector3(spec["position"].x, height + 0.15, spec["position"].y)
+		add_child(companion)
 
 ## Ground the herds must stay off: the landing shelf and every landmark keepout.
 func _bison_avoid_circles() -> PackedVector3Array:

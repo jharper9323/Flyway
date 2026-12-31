@@ -27,9 +27,16 @@ const FLAP_RATE := 34.0
 
 ## Wing angle (radians, mirrored per side) held while perched/folded. The
 ## controller passes PERCHED as the grounded flag so the wings fold instead of
-## holding a flat glide pose.
+## holding a flat glide pose. Negative = wings tuck downward and back against
+## the torso (natural resting pose); positive folded them into an upward V.
 @export_group("Perch")
-@export var folded_wing_angle: float = 1.15
+@export var folded_wing_angle: float = -1.15
+## Subtle breathing bob height (world units) applied to the body while perched.
+@export var perch_bob_height: float = 0.03
+## Speed of the perched breathing bob, in radians/sec.
+@export var perch_bob_speed: float = 2.0
+## Slight nose-up body pitch while perched, in radians (body angled upright).
+@export var perch_body_pitch: float = 0.08
 
 @export_group("Wing Beat")
 ## Wing beats per second during level cruise. A species flap_hz overrides this.
@@ -80,6 +87,8 @@ var _speed_fraction: float = 1.0
 var _climb_effort: float = 0.0
 var _folded: bool = false
 var _folded_angle: float = 0.0
+## Phase of the perched breathing/idle bob.
+var _perch_bob_phase: float = 0.0
 var _bank: float = 0.0
 var _bank_target: float = 0.0
 var _base_position: Vector3 = Vector3.ZERO
@@ -97,6 +106,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_update_beat(delta)
 	_apply_wings(_wing_angle())
+	if _folded:
+		_perch_bob_phase += delta * perch_bob_speed
 	_bank = _ease(_bank, _bank_target, bank_response, delta)
 	_apply_body_pose()
 
@@ -185,6 +196,10 @@ func _apply_body_pose() -> void:
 		var energy := clampf(_flap_energy, 0.0, 1.0)
 		bob.y = sin(_flap_phase) * bob_offset * energy
 		pitch = sin(_flap_phase) * bob_angle * energy
+	elif _folded:
+		# Perched: subtle breathing bob with the body angled slightly upright.
+		bob.y = sin(_perch_bob_phase) * perch_bob_height
+		pitch = perch_body_pitch
 	position = _base_position + bob
 	rotation = Vector3(_base_rotation.x + pitch, _base_rotation.y, _base_rotation.z + _bank)
 	if _placeholder != null:
