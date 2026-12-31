@@ -6,6 +6,7 @@
 [ext_resource type="Shader" path="res://shaders/thermal_glow.gdshader" id="4_gla4u"]
 [ext_resource type="Script" path="res://scenes/ui/flight_hud.gd" id="5_hud"]
 [ext_resource type="Script" path="res://scenes/world/goal_ring.gd" id="6_goal"]
+[ext_resource type="PackedScene" path="res://scenes/ui/pause_menu.tscn" id="7_pause"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_35k3x"]
 size = Vector3(200, 1, 200)
@@ -138,3 +139,5 @@ theme_override_colors/font_outline_color = Color(0.02, 0.04, 0.06, 0.9)
 theme_override_constants/outline_size = 6
 theme_override_font_sizes/font_size = 18
 text = "Species: Arctic Tern"
+
+[node name="PauseMenu" parent="." instance=ExtResource("7_pause")]
