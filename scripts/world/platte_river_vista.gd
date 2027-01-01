@@ -22,6 +22,10 @@ const MODEL_SANDBAR: String = "res://assets/models/platte_sandbar.glb"
 const MODEL_COTTONWOOD: String = "res://assets/models/platte_cottonwood.glb"
 const MODEL_CORNFIELD: String = "res://assets/models/platte_cornfield.glb"
 const MODEL_DRIFTWOOD: String = "res://assets/models/platte_driftwood.glb"
+const MODEL_ROWE_BLIND: String = "res://assets/platte/platte_rowe_blind.glb"
+const MODEL_CRANE_TOWER: String = "res://assets/platte/platte_crane_tower.glb"
+const MODEL_WOODEN_TRESTLE: String = "res://assets/platte/platte_wooden_trestle.glb"
+const MODEL_PARK_SIGN: String = "res://assets/platte/platte_park_sign.glb"
 ## Companion birds carried over from GameState.flock_count.
 const COMPANION_SCENE_PATH: String = "res://scenes/world/companion_bird.tscn"
 
@@ -155,6 +159,7 @@ func _ready() -> void:
 	_place_cottonwood_groves()
 	_place_cornfields()
 	_place_driftwood_perches()
+	_place_landmark_perches()
 	_place_landmarks()
 	_place_forage_pickups()
 	_spawn_companions()
@@ -518,14 +523,6 @@ func _place_driftwood_perches() -> void:
 		)
 		add_child(model)
 		_add_driftwood_collider(Vector3(x, ground, z), yaw, scale)
-		# Face the bird along the log, like the park sign crossbeam perch.
-		_add_perch(
-			"Driftwood %d" % (index + 1),
-			Vector3(x, ground + 0.68 * scale + 0.02, z),
-			yaw + PI * 0.5,
-			driftwood_perch_radius,
-			2.6
-		)
 		_driftwood_spots.append(Vector2(x, z))
 
 ## A thin box around the log on the driftwood layer. The ground probe ignores it, so
@@ -543,6 +540,33 @@ func _add_driftwood_collider(base: Vector3, yaw: float, scale: float) -> void:
 	var collision := CollisionShape3D.new()
 	collision.shape = box
 	body.add_child(collision)
+
+## Replaces the placeholder driftwood perches with the new Blender landmark assets.
+func _place_landmark_perches() -> void:
+	var entries: Array[Dictionary] = [
+		{"model": MODEL_ROWE_BLIND, "name": "Rowe Sanctuary Blind", "pos": Vector3(-30.0, 0.0, -40.0)},
+		{"model": MODEL_CRANE_TOWER, "name": "Crane Trust Viewing Tower", "pos": Vector3(40.0, 0.0, -20.0)},
+		{"model": MODEL_WOODEN_TRESTLE, "name": "Historic Wooden Trestle", "pos": Vector3(0.0, 0.0, 30.0)},
+		{"model": MODEL_PARK_SIGN, "name": "Platte River Stopover Entrance", "pos": Vector3(-60.0, 0.0, 90.0)},
+		{"model": MODEL_DRIFTWOOD, "name": "Sandbar Night Roost", "pos": Vector3(50.0, 0.0, 60.0)},
+	]
+	for entry in entries:
+		var model_path: String = entry["model"] as String
+		var model := _instantiate_model(model_path)
+		if model == null:
+			continue
+		var pos: Vector3 = entry["pos"] as Vector3
+		var ground := _height_at(pos.x, pos.z)
+		model.name = (entry["name"] as String).replace(" ", "")
+		model.position = Vector3(pos.x, ground, pos.z)
+		add_child(model)
+		_add_perch(
+			entry["name"] as String,
+			Vector3(pos.x, ground + 1.0, pos.z),
+			0.0,
+			driftwood_perch_radius,
+			2.6
+		)
 
 func _add_perch(
 	display_name: String,
