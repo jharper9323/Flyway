@@ -37,8 +37,15 @@ const REAR_WING_SLOT: Vector3 = Vector3(0.0, 1.3, 7.4)
 ## within this radius and descends no more than this far for a gentle landing.
 const LANDING_SEARCH_RADIUS: float = 7.0
 const MAX_LANDING_DROP: float = 6.0
-## Distance within which a landed companion counts as settled with the player.
-const LANDED_FOLLOW_RADIUS: float = 2.0
+## How far the player may move away from a landed companion before it takes off
+## and picks a new spot. Wide enough that a player shuffling around a perch keeps
+## the flock settled and folded instead of lifting off every frame.
+const LANDED_STAY_RADIUS: float = 5.0
+## Minimum gap between two grounded companions, in metres, so the flock fans out
+## around the player instead of stacking on one spot.
+const LANDING_SEPARATION: float = 1.8
+## Half-width of the rear semi-circle the grounded flock fans out over, in radians.
+const FAN_HALF_ANGLE: float = 0.9
 ## Distance at which a descending companion counts as landed.
 const LANDING_SETTLE_RADIUS: float = 0.35
 const DESCENT_SPEED: float = 2.2
@@ -49,12 +56,18 @@ const ORBIT_HEIGHT: float = 8.0
 const ORBIT_SPEED: float = 0.45
 const ORBIT_EASE: float = 1.2
 const ORBIT_FLAP_HZ: float = 1.15
-## Folded perch pose, in radians. Both angles are negated per side so the pair
-## sweeps toward the tail and drops along the flanks symmetrically.
-const FOLDED_WING_SWEEP: float = 0.55
-const FOLDED_WING_DROP: float = 0.25
+## Folded perch pose, in radians. The sweep swings each wing back along the body
+## so the plates lie against the flanks instead of splaying out sideways like
+## planks, and the drop tips their trailing edge down onto the body. Both angles
+## are negated per side so the pair tucks symmetrically.
+const FOLDED_WING_SWEEP: float = 1.2
+const FOLDED_WING_DROP: float = 0.28
 ## How quickly the wings ease between the flapping and folded poses.
 const FOLD_WING_RESPONSE: float = 6.0
+## Slowest beat while airborne, in beats/sec. The beat scales with the player's
+## airspeed, which falls to zero whenever the player hovers or lands, so without
+## a floor a companion freezes mid-beat with its wings held open.
+const MIN_FLAP_HZ: float = 0.9
 const COMPANION_BODY_RADIUS: float = 0.5
 ## Mirrors FlightState.PERCHED in flight_controller.gd (FLYING=0,
 ## APPROACHING_PERCH=1, PERCHED=2).
@@ -186,17 +199,19 @@ func _update_while_perched(delta: float) -> void:
 		return
 
 	if _phase == Phase.LANDED:
-		if _player.global_position.distance_to(_landing_target) <= LANDED_FOLLOW_RADIUS:
+		# Settled on the ground: hold the folded pose while the player rests within
+		# reach of the spot instead of lifting off again every frame.
+		if _player.global_position.distance_to(global_position) <= LANDED_STAY_RADIUS:
 			return
 		_phase = Phase.DESCEND
 
-	if _phase == Phase.DESCEND and _player.global_position.distance_to(_landing_target) > LANDED_FOLLOW_RADIUS:
-		_retarget_landing()
-		if _phase == Phase.CIRCLE:
-			_update_circling(delta)
-			return
-
-	if _phase != Phase.DESCEND:
+	if _phase == Phase.DESCEND:
+		if _player.global_position.distance_to(_landing_target) > LANDED_STAY_RADIUS:
+			_retarget_landing()
+			if _phase == Phase.CIRCLE:
+				_update_circling(delta)
+				return
+	else:
 		var spot := _find_landing_spot()
 		if spot == Vector3.INF:
 			_begin_circle()
@@ -261,6 +276,8 @@ func _find_landing_spot() -> Vector3:
 	var origin := _player.global_position
 	var best := Vector3.INF
 	var best_score := INF
+	var fan := _fan_bearing()
+	var claims := _grounded_claims()
 
 	# Perch points are the safest spots: flat, marked and already walkable.
 	for node in get_tree().get_nodes_in_group("perch_points"):
@@ -274,8 +291,9 @@ func _find_landing_spot() -> Vector3:
 		if drop < -1.5 or drop > MAX_LANDING_DROP:
 			continue
 		var spot := perch.global_position + Vector3.UP * (COMPANION_BODY_RADIUS + 0.03)
-		var horizontal := Vector2(spot.x - origin.x, spot.z - origin.z).length()
-		var score := horizontal + absf(drop) * 0.25
+		if _is_spot_claimed(spot, claims):
+			continue
+		var score := _spot_score(spot, origin, drop, fan)
 		if score < best_score:
 			best = spot
 			best_score = score
@@ -296,15 +314,64 @@ func _find_landing_spot() -> Vector3:
 			if drop < -1.0 or drop > MAX_LANDING_DROP:
 				continue
 			var spot := ground_point + Vector3.UP * (COMPANION_BODY_RADIUS + 0.03)
-			if not _is_spot_open(spot):
+			if not _is_spot_open(spot) or _is_spot_claimed(spot, claims):
 				continue
-			var horizontal := Vector2(spot.x - origin.x, spot.z - origin.z).length()
-			var score := horizontal + absf(drop) * 0.25
+			var score := _spot_score(spot, origin, drop, fan)
 			if score < best_score:
 				best = spot
 				best_score = score
 
 	return best if best_score < INF else Vector3.INF
+
+## Ranks a candidate spot: nearer is better, with a bias toward this companion's
+## own slot of the rear semi-circle so the grounded flock fans out instead of
+## piling onto the single closest metre of ground.
+func _spot_score(spot: Vector3, origin: Vector3, drop: float, fan: float) -> float:
+	var offset := Vector2(spot.x - origin.x, spot.z - origin.z)
+	var bearing := offset.angle()
+	return offset.length() + absf(drop) * 0.25 + absf(wrapf(bearing - fan, -PI, PI)) * 0.9
+
+## Bearing (radians) of this companion's own slot in the semi-circle that fans
+## out behind the player, so every grounded bird owns a different arc.
+func _fan_bearing() -> float:
+	var rear := _player.global_transform.basis.z
+	var centre := atan2(rear.z, rear.x)
+	var index := 0
+	var count := 0
+	var parent := get_parent()
+	if parent != null:
+		for sibling in parent.get_children():
+			var other := sibling as CompanionBird
+			if other == null:
+				continue
+			if other == self:
+				index = count
+			count += 1
+	if count <= 1:
+		return centre
+	var t := float(index) / float(count - 1)
+	return centre + lerpf(-FAN_HALF_ANGLE, FAN_HALF_ANGLE, t)
+
+## Landing spots already held by the other grounded companions, so a bird never
+## drops onto a flockmate.
+func _grounded_claims() -> Array[Vector3]:
+	var claims: Array[Vector3] = []
+	var parent := get_parent()
+	if parent == null:
+		return claims
+	for sibling in parent.get_children():
+		var other := sibling as CompanionBird
+		if other == null or other == self or not other._joined:
+			continue
+		if other._phase == Phase.DESCEND or other._phase == Phase.LANDED:
+			claims.append(other._landing_target)
+	return claims
+
+func _is_spot_claimed(spot: Vector3, claims: Array[Vector3]) -> bool:
+	for claim in claims:
+		if claim.distance_to(spot) < LANDING_SEPARATION:
+			return true
+	return false
 
 ## Raycasts straight down for terrain, excluding the companion and the player.
 func _raycast_ground(candidate: Vector3) -> Dictionary:
@@ -357,8 +424,10 @@ func _apply_visuals(delta: float) -> void:
 	var descending := _phase == Phase.DESCEND
 
 	# Perched birds flap gently while circling or descending, then hold folded
-	# wings once landed; following birds beat in time with the player's airspeed.
-	var flap_hz := cruise_flap_hz * speed_fraction
+	# wings once landed; following birds beat in time with the player's airspeed,
+	# floored so a companion trailing a hovering player keeps beating instead of
+	# freezing mid-stroke with its wings held open.
+	var flap_hz := maxf(cruise_flap_hz * speed_fraction, MIN_FLAP_HZ)
 	var amplitude := 0.3
 	if landing:
 		flap_hz = 0.0
