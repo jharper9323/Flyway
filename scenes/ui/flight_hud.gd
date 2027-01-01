@@ -190,7 +190,7 @@ func _on_flapped() -> void:
 	GameState.reset_thermal_chain()
 
 func _on_flock_joined(count: int) -> void:
-	_show_toast("Joined the flock! (%d / 3)" % [count])
+	_show_toast("Joined the flock! (%d / 6)" % [count])
 
 func _on_catch_the_draft_completed() -> void:
 	if not GameState.catch_the_draft_complete:
@@ -200,7 +200,7 @@ func _on_catch_the_draft_completed() -> void:
 func _update_flock() -> void:
 	if _flock_label == null:
 		return
-	_flock_label.text = "Flock: %d / 3" % GameState.flock_count
+	_flock_label.text = "Flock: %d / 6" % GameState.flock_count
 
 func _on_forage_collected(display_name: String, count: int) -> void:
 	_show_toast("Foraged %s! +5 Max Stamina" % display_name)
@@ -349,7 +349,7 @@ func _create_hud_extras() -> void:
 	add_child(_counter_label)
 
 	_flock_label = Label.new()
-	_flock_label.text = "Flock: 0 / 3"
+	_flock_label.text = "Flock: 0 / 6"
 	_flock_label.anchor_left = 0.0
 	_flock_label.anchor_top = 1.0
 	_flock_label.offset_left = 16.0
