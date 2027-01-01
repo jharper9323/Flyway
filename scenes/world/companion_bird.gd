@@ -12,7 +12,7 @@ const SPECIES_PATH: String = "res://data/birds/whooping_crane.tres"
 ## Scale relative to the full-size Whooping Crane (~0.85x companions).
 const COMPANION_SCALE: float = 0.85
 ## How close the player must come (or perch) to recruit the companion.
-@export var recruit_radius: float = 8.0
+@export var recruit_radius: float = 4.0
 ## Unique id used so recruiting the same companion twice does not double-count.
 @export var companion_id: String = ""
 ## Starts already flying in the player's formation. Stopover scenes that hand the

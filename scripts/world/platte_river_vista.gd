@@ -1056,18 +1056,18 @@ func _place_companion_birds() -> void:
 		return
 	var specs := [
 		{
-			"companion_id": "PlatteSandbarCrane",
-			"position": _sandbar_spots[0] if not _sandbar_spots.is_empty() else Vector2(0.0, -20.0),
+			"companion_id": "PlatteSandbarCrane1",
+			"position": _sandbar_spots[-1] if not _sandbar_spots.is_empty() else Vector2(40.0, 60.0),
 			"slot": CompanionBird.LEFT_BACK_SLOT,
 		},
 		{
-			"companion_id": "PlatteCornfieldCrane",
-			"position": _cornfield_patch_at(0.5),
+			"companion_id": "PlatteCornfieldCrane1",
+			"position": _cornfield_patch_at(1.0),
 			"slot": CompanionBird.RIGHT_BACK_SLOT,
 		},
 		{
-			"companion_id": "PlatteSloughCrane",
-			"position": Vector2(-24.0, 30.0),
+			"companion_id": "PlatteBackwaterCrane1",
+			"position": Vector2(70.0, 90.0),
 			"slot": CompanionBird.REAR_WING_SLOT,
 		},
 	]
