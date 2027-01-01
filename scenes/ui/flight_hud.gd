@@ -21,6 +21,22 @@ const DISCOVERY_FADE_SEC: float = 0.8
 ## Short pause on the final arrival so the banner is readable before the hand-off.
 const COMPLETE_DELAY_SEC: float = 1.6
 
+## The arrival and landmark banners sit at the top centre, where the bright amber
+## sunset sky of a stopover washes out pale text. Each one gets a soft dark pill
+## behind it plus a blurred drop shadow, so it stays crisp over both the glare and
+## the dark riverbanks below.
+const BANNER_PILL_COLOR: Color = Color(0.02, 0.04, 0.07, 0.42)
+const BANNER_PILL_BORDER_COLOR: Color = Color(0.86, 0.93, 1.0, 0.14)
+const BANNER_PILL_BORDER_WIDTH: int = 1
+const BANNER_PILL_CORNER_RADIUS: int = 16
+const BANNER_PILL_PAD_X: float = 22.0
+const BANNER_PILL_PAD_Y: float = 4.0
+const BANNER_SHADOW_COLOR: Color = Color(0.0, 0.0, 0.0, 0.55)
+const BANNER_SHADOW_OFFSET: Vector2i = Vector2i(0, 2)
+## Blur radius of the shadow behind the glyphs; kept small so it reads as a soft
+## halo rather than a second outline.
+const BANNER_SHADOW_SOFTNESS: int = 6
+
 ## Compass strip geometry: eight directions per 360-degree turn, one cycle
 ## across the 320 px viewport. Three cycles are laid side by side so the strip
 ## can wrap seamlessly while the heading label stays centred under the caret.
@@ -40,6 +56,8 @@ var _transitioning: bool = false
 
 var _compass_viewport: Control = null
 var _compass_scroll: Control = null
+var _toast_pill: Panel = null
+var _discovery_pill: Panel = null
 var _counter_label: Label = null
 var _flock_label: Label = null
 var _forage_label: Label = null
@@ -57,6 +75,7 @@ const DISCOVERY_TOTAL: int = 6
 func _ready() -> void:
 	_player = get_node_or_null("../Player")
 	_create_hud_extras()
+	_style_banners()
 	if _player != null:
 		if _player.has_signal("perch_prompt_changed"):
 			_player.perch_prompt_changed.connect(_on_perch_prompt_changed)
@@ -98,6 +117,8 @@ func _process(delta: float) -> void:
 	_update_counter()
 	_update_flock()
 	_update_forage()
+	_update_banner_pill(_toast_pill, toast_label)
+	_update_banner_pill(_discovery_pill, discovery_label)
 
 func _refresh() -> void:
 	var lines := PackedStringArray()
@@ -167,6 +188,60 @@ func _show_banner(message: String) -> void:
 	discovery_label.text = message
 	_discovery_remaining = DISCOVERY_HOLD_SEC
 	discovery_label.modulate.a = 1.0
+
+## Gives both top-centre banners a soft dark pill and a blurred shadow so the pale
+## text keeps its contrast against the sunset glare.
+func _style_banners() -> void:
+	_apply_banner_text_style(toast_label)
+	_apply_banner_text_style(discovery_label)
+	_toast_pill = _create_banner_pill(toast_label)
+	_discovery_pill = _create_banner_pill(discovery_label)
+
+func _apply_banner_text_style(label: Label) -> void:
+	label.add_theme_color_override("font_shadow_color", BANNER_SHADOW_COLOR)
+	label.add_theme_constant_override("shadow_offset_x", BANNER_SHADOW_OFFSET.x)
+	label.add_theme_constant_override("shadow_offset_y", BANNER_SHADOW_OFFSET.y)
+	label.add_theme_constant_override("shadow_outline_size", BANNER_SHADOW_SOFTNESS)
+
+func _create_banner_pill(label: Label) -> Panel:
+	var pill := Panel.new()
+	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pill.visible = false
+
+	var style := StyleBoxFlat.new()
+	style.bg_color = BANNER_PILL_COLOR
+	style.border_color = BANNER_PILL_BORDER_COLOR
+	style.set_border_width_all(BANNER_PILL_BORDER_WIDTH)
+	style.set_corner_radius_all(BANNER_PILL_CORNER_RADIUS)
+	style.anti_aliasing = true
+	pill.add_theme_stylebox_override("panel", style)
+
+	# Inserted at the label's own index so the pill draws underneath the text.
+	var parent := label.get_parent()
+	parent.add_child(pill)
+	parent.move_child(pill, label.get_index())
+	return pill
+
+## Fits the pill to the banner text and fades it in step with the label.
+func _update_banner_pill(pill: Panel, label: Label) -> void:
+	if pill == null or label == null:
+		return
+	var alpha := label.modulate.a
+	pill.visible = alpha > 0.0 and label.text != "" and label.is_visible_in_tree()
+	if not pill.visible:
+		return
+	pill.modulate.a = alpha
+	var font := label.get_theme_font("font")
+	var font_size := label.get_theme_font_size("font_size")
+	var text_size := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size)
+	# The pill hugs the text and may sit a pixel or two proud of the label band, so
+	# glyph descenders always stay inside the backing shape.
+	var pill_size := Vector2(
+		minf(text_size.x + BANNER_PILL_PAD_X * 2.0, label.size.x),
+		text_size.y + BANNER_PILL_PAD_Y * 2.0,
+	)
+	pill.size = pill_size
+	pill.position = label.position + (label.size - pill_size) * 0.5
 
 func _on_perch_prompt_changed(visible: bool, text: String) -> void:
 	if _perch_prompt_label == null:
