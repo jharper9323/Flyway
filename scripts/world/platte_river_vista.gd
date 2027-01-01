@@ -42,6 +42,11 @@ const RIVERBED: Color = Color(0.42, 0.35, 0.25)
 const DRY_BANK: Color = Color(0.58, 0.52, 0.31)
 const GRASS_BANK: Color = Color(0.42, 0.45, 0.23)
 const STONY_SAND: Color = Color(0.55, 0.48, 0.36)
+## Prairie skirt palette: sun-bleached gold and dry sage on the horizon hills, and
+## the scene's golden sunset fog colour they fade into.
+const PRAIRIE_GOLD: Color = Color(0.71, 0.59, 0.30)
+const PRAIRIE_SAGE: Color = Color(0.45, 0.45, 0.26)
+const HORIZON_FOG: Color = Color(0.96, 0.68, 0.40)
 
 @export_group("Terrain")
 ## Width and depth of the generated valley, in metres.
@@ -61,6 +66,11 @@ const STONY_SAND: Color = Color(0.55, 0.48, 0.36)
 @export var rolling_relief: float = 0.30
 ## Ceiling for generated terrain, kept low so the bluffs never block the corridor.
 @export var max_terrain_height: float = 4.5
+## The braided channels close into dry prairie over the last stretch before the
+## north and south map edges, and the ground lifts there, so the valley ends on a
+## solid dry rim for the horizon hills to grow out of instead of on open water.
+@export var edge_close_begin: float = 104.0
+@export var edge_close_rise: float = 1.2
 
 @export_group("Braided Channels")
 ## Sinuous channel centre lines across the valley, one entry per channel.
@@ -76,6 +86,33 @@ const STONY_SAND: Color = Color(0.55, 0.48, 0.36)
 @export var sandbar_count: int = 16
 @export var sandbar_scale: Vector2 = Vector2(1.2, 2.2)
 @export var sandbar_height: Vector2 = Vector2(0.16, 0.38)
+## Per-bar stretch along the bar's own long axis (X), across it (Z) and vertically,
+## so no two islands are the same loaf of sand.
+@export var sandbar_long_jitter: Vector2 = Vector2(0.82, 1.30)
+@export var sandbar_wide_jitter: Vector2 = Vector2(0.78, 1.14)
+@export var sandbar_vertical_jitter: Vector2 = Vector2(0.80, 1.25)
+## How far each bar turns its long axis to follow the channel flow (0 = random,
+## 1 = fully along the water) and the random yaw wobble added on top, in radians.
+@export_range(0.0, 1.0) var sandbar_flow_follow: float = 0.72
+@export var sandbar_yaw_jitter: float = 0.5
+## Vertical offset from the sampled ground, in metres: negative beds the wet rim
+## into the sand, positive perches the bar a little higher above the water.
+@export var sandbar_elevation: Vector2 = Vector2(-0.10, 0.07)
+
+@export_group("Horizon Hills")
+## How far the prairie skirt reaches past the map edge, in metres. It has to run
+## further than the scene fog so its rim is always swallowed by the sunset haze.
+@export var horizon_extent: float = 900.0
+## Rings of quads between the map edge and the skirt rim; facets grow with distance.
+@export var horizon_rings: int = 22
+## Distance over which the rolling hills ease up out of the valley rim.
+@export var horizon_ramp: float = 190.0
+## Average rise of the horizon hills above the valley rim, and the amplitude of the
+## noise that rolls them up and down.
+@export var horizon_rise: float = 9.0
+@export var horizon_relief: float = 15.0
+## How strongly the far hills are tinted toward the golden sunset fog, 0..1.
+@export_range(0.0, 1.0) var horizon_fog_blend: float = 0.85
 
 @export_group("Water")
 ## The shallow channel surface is a grid so only flooded cells are drawn.
@@ -151,6 +188,7 @@ const STONY_SAND: Color = Color(0.55, 0.48, 0.36)
 @export var forage_pickup_radius: float = 2.2
 
 var _rolling := FastNoiseLite.new()
+var _hills := FastNoiseLite.new()
 ## (x, z, radius, height) of every braided sandbar hump, built once in _ready.
 var _bars: PackedVector4Array = PackedVector4Array()
 var _sandbar_spots: PackedVector2Array = PackedVector2Array()
@@ -167,6 +205,7 @@ func _ready() -> void:
 	_configure_noise()
 	_configure_bars()
 	_build_terrain()
+	_build_horizon_hills()
 	_build_water()
 	_place_sandbars()
 	_place_cottonwood_groves()
@@ -185,6 +224,12 @@ func _configure_noise() -> void:
 	_rolling.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_rolling.frequency = 0.014
 	_rolling.fractal_octaves = 2
+	# Wide, slow swells for the rolling horizon hills past the map edge.
+	_hills.seed = 20241215
+	_hills.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_hills.frequency = 0.0045
+	_hills.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_hills.fractal_octaves = 2
 
 ## Braided sandbar humps between neighbouring channels. They are precomputed so
 ## the terrain mesh, the water mesh and prop placement all read the same bars.
@@ -192,8 +237,10 @@ func _configure_bars() -> void:
 	_bars.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20241210
-	var z := -terrain_size * 0.5 + 18.0
-	while z <= terrain_size * 0.5 - 18.0:
+	# Bars stay inside the open channel stretch, clear of the closing shoulders.
+	var limit := maxf(edge_close_begin - 6.0, 20.0)
+	var z := -limit
+	while z <= limit:
 		for index in channel_offsets.size() - 1:
 			var left := _channel_center(index, z) + channel_width * 0.62
 			var right := _channel_center(index + 1, z) - channel_width * 0.62
@@ -231,6 +278,9 @@ func _height_at(x: float, z: float) -> float:
 	var height := riverbed_floor
 	height += valley_rise * smoothstep(valley_inner, valley_outer, absf(x))
 	height += _rolling.get_noise_2d(x, z) * rolling_relief
+	# The valley closes into dry prairie before its north and south ends, so the
+	# channels never run off the edge of the map as open water.
+	var closing := smoothstep(edge_close_begin, terrain_size * 0.5, absf(z))
 
 	# Braided islands: raised sand humps that sit just above the water line.
 	for bar: Vector4 in _bars:
@@ -239,8 +289,11 @@ func _height_at(x: float, z: float) -> float:
 		if lift > 0.0:
 			height = maxf(height, water_level + bar.w * lift)
 
+	# Raised after the humps so a bar near the closing shoulder rides up with it.
+	height += edge_close_rise * closing
+
 	# Channels cut last so they stay open water even through a sandbar edge.
-	var carve := _channel_mask(x, z)
+	var carve := _channel_mask(x, z) * (1.0 - closing)
 	height = lerpf(height, channel_bed, carve)
 	return clampf(height, channel_bed - 0.25, max_terrain_height)
 
@@ -302,7 +355,20 @@ func _add_triangle(surface: SurfaceTool, faces: PackedVector3Array, a: Vector3, 
 		normal = -normal
 	var centroid := (a + b + c) / 3.0
 	var colour := _ground_colour(centroid.y, normal.y, centroid.x, centroid.z)
-	for vertex in [a, b, c]:
+	_add_shaded_triangle(surface, faces, a, b, c, normal, colour)
+
+## Flat-shaded facet with an explicit normal and colour, shared by the valley grid
+## and the horizon hills so both meshes shade and collide the same way.
+func _add_shaded_triangle(
+	surface: SurfaceTool,
+	faces: PackedVector3Array,
+	a: Vector3,
+	b: Vector3,
+	c: Vector3,
+	normal: Vector3,
+	colour: Color
+) -> void:
+	for vertex: Vector3 in [a, b, c]:
 		surface.set_normal(normal)
 		surface.set_color(colour)
 		surface.add_vertex(vertex)
@@ -325,6 +391,116 @@ func _ground_colour(height: float, normal_y: float, x: float, z: float) -> Color
 	# Deterministic per-facet tint keeps the low-poly sand from looking uniform.
 	var facet := fmod(absf(sin(x * 12.9898 + z * 78.233) * 43758.5453), 1.0)
 	return colour.lightened((facet - 0.5) * 0.06)
+
+## Distance from a world XZ out to the nearest edge of the playable map square.
+## Negative inside the map, positive on the horizon skirt.
+func _edge_distance(x: float, z: float) -> float:
+	return maxf(absf(x), absf(z)) - terrain_size * 0.5
+
+## Height of the prairie skirt: it leaves the valley rim at exactly the terrain's
+## own edge height, then rolls up into low hills as it runs out into the fog.
+func _horizon_height(x: float, z: float) -> float:
+	var edge := maxf(_edge_distance(x, z), 0.0)
+	var rise := smoothstep(0.0, horizon_ramp, edge)
+	var swell := (_hills.get_noise_2d(x, z) * 0.5 + 0.5) * horizon_relief
+	return _height_at(x, z) + rise * (horizon_rise + swell)
+
+## Dry prairie gold and sage, warmed by the sunset and blended into the golden fog
+## as the hills run further from the valley.
+func _horizon_colour(point: Vector3) -> Color:
+	var edge := maxf(_edge_distance(point.x, point.z), 0.0)
+	var dry := clampf(_hills.get_noise_2d(point.x + 320.0, point.z - 210.0) * 0.5 + 0.5, 0.0, 1.0)
+	var colour := PRAIRIE_SAGE.lerp(PRAIRIE_GOLD, dry)
+	colour = colour.lightened(clampf(point.y / 90.0, 0.0, 0.16))
+	var facet := fmod(absf(sin(point.x * 12.9898 + point.z * 78.233) * 43758.5453), 1.0)
+	colour = colour.lightened((facet - 0.5) * 0.05)
+	var blend := smoothstep(0.0, horizon_extent * 0.55, edge) * horizon_fog_blend
+	return colour.lerp(HORIZON_FOG, blend)
+
+## The map edge sampled at the terrain grid's own spacing, walked once around the
+## square, so the skirt's inner ring lands exactly on the valley's boundary vertices.
+func _map_edge_points(cells: int, step: float, half: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	for index in cells:
+		points.append(Vector2(-half + float(index) * step, -half))
+	for index in cells:
+		points.append(Vector2(half, -half + float(index) * step))
+	for index in cells:
+		points.append(Vector2(half - float(index) * step, half))
+	for index in cells:
+		points.append(Vector2(-half, half - float(index) * step))
+	return points
+
+## Prairie skirt: rings of low-poly rolling hills from the map edge out past the
+## fog, so flying to a boundary never shows the valley ending in a rectangular
+## drop-off. Ring spacing grows with distance, keeping near facets small and far
+## ones cheap.
+func _build_horizon_hills() -> void:
+	var cells := maxi(terrain_cells, 8)
+	var step := terrain_size / float(cells)
+	var half := terrain_size * 0.5
+	var rings := maxi(horizon_rings, 2)
+	var edge_points := _map_edge_points(cells, step, half)
+	if edge_points.is_empty():
+		return
+
+	var body := StaticBody3D.new()
+	body.name = "HorizonHillsBody"
+	body.collision_layer = LAYER_TERRAIN
+	body.collision_mask = 0
+	add_child(body)
+
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var faces := PackedVector3Array()
+
+	var inner := PackedVector3Array()
+	inner.resize(edge_points.size())
+	for index in edge_points.size():
+		var point: Vector2 = edge_points[index]
+		inner[index] = Vector3(point.x, _horizon_height(point.x, point.y), point.y)
+
+	for ring in rings:
+		var factor := 1.0 + horizon_extent * pow(float(ring + 1) / float(rings), 1.8) / half
+		var outer := PackedVector3Array()
+		outer.resize(edge_points.size())
+		for index in edge_points.size():
+			var point: Vector2 = edge_points[index] * factor
+			outer[index] = Vector3(point.x, _horizon_height(point.x, point.y), point.y)
+		for index in edge_points.size():
+			var next := (index + 1) % edge_points.size()
+			_add_horizon_triangle(surface, faces, inner[index], inner[next], outer[next])
+			_add_horizon_triangle(surface, faces, inner[index], outer[next], outer[index])
+		inner = outer
+
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.roughness = 0.98
+	material.metallic = 0.0
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var hills := MeshInstance3D.new()
+	hills.name = "HorizonHills"
+	hills.mesh = surface.commit()
+	hills.material_override = material
+	# Distant hills sit past the directional shadow range, so the skirt casts nothing.
+	hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(hills)
+
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
+	var collision := CollisionShape3D.new()
+	collision.name = "HorizonHillsCollision"
+	collision.shape = shape
+	body.add_child(collision)
+
+func _add_horizon_triangle(surface: SurfaceTool, faces: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
+	var normal := (b - a).cross(c - a).normalized()
+	if normal.y < 0.0:
+		normal = -normal
+	var centroid := (a + b + c) / 3.0
+	_add_shaded_triangle(surface, faces, a, b, c, normal, _horizon_colour(centroid))
 
 func _build_water() -> void:
 	var material := StandardMaterial3D.new()
@@ -375,6 +551,9 @@ func _water_cell_flooded(x0: float, z0: float, step: float) -> bool:
 	)
 
 ## Braided sandbar islands: the .glb dune on each hump plus a low landable collider.
+## Each bar is stretched, turned and bedded differently, and its long axis leans
+## along the local channel flow, so the braided channels weave instead of the
+## islands repeating as identical loaves.
 func _place_sandbars() -> void:
 	if _bars.is_empty():
 		return
@@ -394,23 +573,51 @@ func _place_sandbars() -> void:
 		var model := _instantiate_model(MODEL_SANDBAR)
 		if model == null:
 			return
-		var scale := rng.randf_range(sandbar_scale.x, sandbar_scale.y)
-		var yaw := rng.randf_range(0.0, TAU)
+		var footprint := rng.randf_range(sandbar_scale.x, sandbar_scale.y)
+		var scale := Vector3(
+			footprint * rng.randf_range(sandbar_long_jitter.x, sandbar_long_jitter.y),
+			footprint * rng.randf_range(sandbar_vertical_jitter.x, sandbar_vertical_jitter.y),
+			footprint * rng.randf_range(sandbar_wide_jitter.x, sandbar_wide_jitter.y)
+		)
+		var yaw := _sandbar_yaw(bar, rng)
 		var spot := Vector2(bar.x, bar.y)
 		var ground := _height_at(spot.x, spot.y)
+		var elevation := ground + rng.randf_range(sandbar_elevation.x, sandbar_elevation.y)
 		model.name = "Sandbar%d" % (placed + 1)
 		model.transform = Transform3D(
-			Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale),
-			Vector3(spot.x, ground - 0.04, spot.y)
+			Basis(Vector3.UP, yaw).scaled(scale),
+			Vector3(spot.x, elevation, spot.y)
 		)
 		add_child(model)
-		_add_sandbar_collider(Vector3(spot.x, ground - 0.04, spot.y), 0.70 * scale, 1.9 * scale)
+		var width := (scale.x + scale.z) * 0.5
+		_add_sandbar_collider(Vector3(spot.x, elevation, spot.y), 0.70 * scale.y, 1.9 * width)
 		_sandbar_spots.append(spot)
 		# The wet edge is across the narrow axis, where the hump falls into the channel.
-		var edge := Vector2(cos(yaw + PI * 0.5), sin(yaw + PI * 0.5)) * (2.0 * scale)
+		var edge := Vector2(sin(yaw), cos(yaw)) * (1.7 * scale.z)
 		_sandbar_edges.append(spot + edge)
 		_sandbar_edges.append(spot - edge)
 		placed += 1
+
+## Yaw that lays the bar's long axis along the braided channel's own flow, blended
+## with a random heading by `sandbar_flow_follow` and then wobbled.
+func _sandbar_yaw(bar: Vector4, rng: RandomNumberGenerator) -> float:
+	var channel := _nearest_channel_index(bar.x, bar.y)
+	var slope := channel_amplitudes[channel] * channel_frequency * cos(bar.y * channel_frequency + channel_phases[channel])
+	var flow_yaw := atan2(-1.0, slope)
+	var random_yaw := rng.randf_range(0.0, TAU)
+	var yaw := lerp_angle(random_yaw, flow_yaw, sandbar_flow_follow)
+	return yaw + rng.randf_range(-sandbar_yaw_jitter, sandbar_yaw_jitter)
+
+## Index of the channel centre line closest to a world XZ.
+func _nearest_channel_index(x: float, z: float) -> int:
+	var nearest := 0
+	var best := INF
+	for index in channel_offsets.size():
+		var distance := absf(x - _channel_center(index, z))
+		if distance < best:
+			best = distance
+			nearest = index
+	return nearest
 
 ## A short cylinder matching the dune's landable top. It sits on the terrain layer,
 ## so the ground probe can land the bird on the island.
@@ -467,8 +674,8 @@ func _place_cornfields() -> void:
 	var transforms: Array[Transform3D] = []
 	var full := false
 	for block: Vector4 in cornfield_blocks:
-		var columns := maxi(int(floor(block.z * 2.0 / cornfield_spacing)), 1)
-		var rows := maxi(int(floor(block.w * 2.0 / cornfield_spacing)), 1)
+		var columns := maxi(floori(block.z * 2.0 / cornfield_spacing), 1)
+		var rows := maxi(floori(block.w * 2.0 / cornfield_spacing), 1)
 		var step_x := block.z * 2.0 / float(columns)
 		var step_z := block.w * 2.0 / float(rows)
 		for ix in columns:
@@ -798,7 +1005,7 @@ func _cornfield_patch_at(ratio: float) -> Vector2:
 			return Vector2(86.0, -66.0)
 		var fallback: Vector4 = cornfield_blocks[0]
 		return Vector2(fallback.x, fallback.y)
-	var index := clampi(int(round(ratio * float(_cornfield_patch_centers.size() - 1))), 0,
+	var index := clampi(roundi(ratio * float(_cornfield_patch_centers.size() - 1)), 0,
 		_cornfield_patch_centers.size() - 1)
 	return _cornfield_patch_centers[index]
 
@@ -913,4 +1120,4 @@ func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMe
 				surface.commit(merged)
 	for child in node.get_children():
 		if child is Node3D:
-			_append_meshes(child, transform, merged)
+			_append_meshes(child as Node3D, transform, merged)
