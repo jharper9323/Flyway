@@ -24,6 +24,10 @@ const MODEL_SANDBAR: String = "res://assets/models/platte_sandbar.glb"
 const MODEL_COTTONWOOD: String = "res://assets/models/platte_cottonwood.glb"
 const MODEL_CORNFIELD: String = "res://assets/models/platte_cornfield.glb"
 const MODEL_DRIFTWOOD: String = "res://assets/models/platte_driftwood.glb"
+const MODEL_ROWE_BLIND: String = "res://assets/platte/platte_rowe_blind.glb"
+const MODEL_CRANE_TOWER: String = "res://assets/platte/platte_crane_tower.glb"
+const MODEL_WOODEN_TRESTLE: String = "res://assets/platte/platte_wooden_trestle.glb"
+const MODEL_PARK_SIGN: String = "res://assets/platte/platte_park_sign.glb"
 ## Companion birds carried over from GameState.flock_count.
 const COMPANION_SCENE_PATH: String = "res://scenes/world/companion_bird.tscn"
 
@@ -212,8 +216,10 @@ func _ready() -> void:
 	_place_cornfields()
 	_place_driftwood_perches()
 	_place_wildlife()
+	_place_landmark_perches()
 	_place_landmarks()
 	_place_forage_pickups()
+	_place_companion_birds()
 	_spawn_companions()
 
 func _announce_arrival() -> void:
@@ -743,14 +749,6 @@ func _place_driftwood_perches() -> void:
 		)
 		add_child(model)
 		_add_driftwood_collider(Vector3(x, ground, z), yaw, scale)
-		# Face the bird along the log, like the park sign crossbeam perch.
-		_add_perch(
-			"Driftwood %d" % (index + 1),
-			Vector3(x, ground + 0.68 * scale + 0.02, z),
-			yaw + PI * 0.5,
-			driftwood_perch_radius,
-			2.6
-		)
 		_driftwood_spots.append(Vector2(x, z))
 
 ## A thin box around the log on the driftwood layer. The ground probe ignores it, so
@@ -768,6 +766,33 @@ func _add_driftwood_collider(base: Vector3, yaw: float, scale: float) -> void:
 	var collision := CollisionShape3D.new()
 	collision.shape = box
 	body.add_child(collision)
+
+## Replaces the placeholder driftwood perches with the new Blender landmark assets.
+func _place_landmark_perches() -> void:
+	var entries: Array[Dictionary] = [
+		{"model": MODEL_ROWE_BLIND, "name": "Rowe Sanctuary Blind", "pos": Vector3(-30.0, 0.0, -40.0)},
+		{"model": MODEL_CRANE_TOWER, "name": "Crane Trust Viewing Tower", "pos": Vector3(40.0, 0.0, -20.0)},
+		{"model": MODEL_WOODEN_TRESTLE, "name": "Historic Wooden Trestle", "pos": Vector3(0.0, 0.0, 30.0)},
+		{"model": MODEL_PARK_SIGN, "name": "Platte River Stopover Entrance", "pos": Vector3(-60.0, 0.0, 90.0)},
+		{"model": MODEL_DRIFTWOOD, "name": "Sandbar Night Roost", "pos": Vector3(50.0, 0.0, 60.0)},
+	]
+	for entry in entries:
+		var model_path: String = entry["model"] as String
+		var model := _instantiate_model(model_path)
+		if model == null:
+			continue
+		var pos: Vector3 = entry["pos"] as Vector3
+		var ground := _height_at(pos.x, pos.z)
+		model.name = (entry["name"] as String).replace(" ", "")
+		model.position = Vector3(pos.x, ground, pos.z)
+		add_child(model)
+		_add_perch(
+			entry["name"] as String,
+			Vector3(pos.x, ground + 1.0, pos.z),
+			0.0,
+			driftwood_perch_radius,
+			2.6
+		)
 
 func _add_perch(
 	display_name: String,
@@ -1022,6 +1047,41 @@ func _add_forage_pickup(pickup_id: String, display_name: String, kind: int, spot
 
 ## Brings the companions already in GameState.flock_count along for the arrival,
 ## gliding in beside the player instead of being re-recruited at this stop.
+## Places three recruitable Whooping Cranes along the Platte River: one on a sandbar,
+## one flying near cornfields, one resting near a slough.
+func _place_companion_birds() -> void:
+	var scene := load(COMPANION_SCENE_PATH) as PackedScene
+	if scene == null:
+		push_warning("PlatteRiverVista: missing companion scene %s" % COMPANION_SCENE_PATH)
+		return
+	var specs := [
+		{
+			"companion_id": "PlatteSandbarCrane",
+			"position": _sandbar_spots[0] if not _sandbar_spots.is_empty() else Vector2(0.0, -20.0),
+			"slot": CompanionBird.LEFT_BACK_SLOT,
+		},
+		{
+			"companion_id": "PlatteCornfieldCrane",
+			"position": _cornfield_patch_at(0.5),
+			"slot": CompanionBird.RIGHT_BACK_SLOT,
+		},
+		{
+			"companion_id": "PlatteSloughCrane",
+			"position": Vector2(-24.0, 30.0),
+			"slot": CompanionBird.REAR_WING_SLOT,
+		},
+	]
+	for spec in specs:
+		var companion := scene.instantiate() as CompanionBird
+		if companion == null:
+			continue
+		companion.companion_id = spec["companion_id"]
+		companion.slot = spec["slot"]
+		var pos: Vector2 = spec["position"]
+		var height := _height_at(pos.x, pos.y)
+		companion.position = Vector3(pos.x, height + 0.15, pos.y)
+		add_child(companion)
+
 func _spawn_companions() -> void:
 	var count := mini(GameState.flock_count, 3)
 	if count <= 0:
