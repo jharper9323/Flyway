@@ -42,6 +42,7 @@ const FORAGE_PICKUP_TOTAL: int = 12
 
 const SAND_DRY: Color = Color(0.80, 0.66, 0.45)
 const SAND_WET: Color = Color(0.60, 0.49, 0.33)
+const SAND_DAMP: Color = Color(0.50, 0.41, 0.28)
 const RIVERBED: Color = Color(0.42, 0.35, 0.25)
 const DRY_BANK: Color = Color(0.58, 0.52, 0.31)
 const GRASS_BANK: Color = Color(0.42, 0.45, 0.23)
@@ -124,6 +125,12 @@ const HORIZON_FOG: Color = Color(0.96, 0.68, 0.40)
 @export var water_tint: Color = Color(0.33, 0.43, 0.44, 0.78)
 @export var water_metallic: float = 0.38
 @export var water_roughness: float = 0.06
+## Depth over which the water surface fades out at the shoreline, in metres, so the
+## channels meet the wet sand on a soft edge instead of a stair-stepped grid rim.
+@export var water_edge_fade: float = 0.30
+## Height above the water line over which the sand dries out, in metres: a damp rim
+## darkens the sand at the shoreline and eases it into the dry bed.
+@export var wet_edge_band: float = 0.32
 
 @export_group("Cottonwood Groves")
 ## Riparian groves along the outer riverbanks, each a cluster of cottonwoods.
@@ -387,8 +394,12 @@ func _ground_colour(height: float, normal_y: float, x: float, z: float) -> Color
 	if height < water_level:
 		var depth := clampf((water_level - height) / 0.6, 0.0, 1.0)
 		colour = SAND_WET.lerp(RIVERBED, depth)
-	elif height < water_level + 0.14:
-		colour = SAND_WET.lerp(SAND_DRY, (height - water_level) / 0.14)
+	elif height < water_level + wet_edge_band:
+		# The damp rim dries out over `wet_edge_band`, so the shoreline reads as a
+		# soft wet-to-dry gradient instead of a hard colour step.
+		var wet := smoothstep(0.0, maxf(wet_edge_band, 0.01), height - water_level)
+		colour = SAND_DAMP.lerp(SAND_WET, minf(wet * 2.0, 1.0))
+		colour = colour.lerp(SAND_DRY, maxf(wet * 2.0 - 1.0, 0.0))
 	elif height > water_level + 0.45:
 		var green := clampf((height - water_level - 0.45) / 1.2, 0.0, 1.0)
 		colour = DRY_BANK.lerp(GRASS_BANK, green)
@@ -512,6 +523,7 @@ func _build_water() -> void:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = water_tint
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.vertex_color_use_as_albedo = true
 	material.metallic = water_metallic
 	material.roughness = water_roughness
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -525,36 +537,51 @@ func _build_water() -> void:
 	add_child(water)
 
 ## Shallow channel surface: only flooded grid cells are emitted, so the water winds
-## through the sand bed and leaves the braided islands dry.
+## through the sand bed and leaves the braided islands dry. Each corner fades out
+## over `water_edge_fade` of depth, so the shoreline blends into the wet sand
+## instead of ending on a hard grid rim.
 func _build_water_mesh() -> ArrayMesh:
 	var cells := maxi(water_cells, 4)
 	var step := terrain_size / float(cells)
 	var half := terrain_size * 0.5
+	var row := cells + 1
+	# Depth below the water line at every grid corner, sampled once and shared by
+	# the four cells that meet there.
+	var depths := PackedFloat32Array()
+	depths.resize(row * row)
+	for iz in row:
+		for ix in row:
+			depths[iz * row + ix] = water_level - _height_at(-half + ix * step, -half + iz * step)
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	surface.set_normal(Vector3.UP)
 	for iz in cells:
 		for ix in cells:
+			var d00 := depths[iz * row + ix]
+			var d10 := depths[iz * row + ix + 1]
+			var d01 := depths[(iz + 1) * row + ix]
+			var d11 := depths[(iz + 1) * row + ix + 1]
+			# A cell whose corners all sit above the water line stays dry.
+			if maxf(maxf(d00, d10), maxf(d01, d11)) <= -0.01:
+				continue
 			var x0 := -half + ix * step
 			var z0 := -half + iz * step
-			if not _water_cell_flooded(x0, z0, step):
-				continue
 			var p00 := Vector3(x0, 0.0, z0)
 			var p10 := Vector3(x0 + step, 0.0, z0)
 			var p01 := Vector3(x0, 0.0, z0 + step)
 			var p11 := Vector3(x0 + step, 0.0, z0 + step)
-			for vertex: Vector3 in [p00, p10, p11, p00, p11, p01]:
-				surface.add_vertex(vertex)
+			var quad := PackedVector3Array([p00, p10, p11, p00, p11, p01])
+			var quad_depths := PackedFloat32Array([d00, d10, d11, d00, d11, d01])
+			for index in quad.size():
+				surface.set_color(_water_vertex_colour(quad_depths[index]))
+				surface.add_vertex(quad[index])
 	return surface.commit()
 
-## True when any corner of a water cell dips below the water line.
-func _water_cell_flooded(x0: float, z0: float, step: float) -> bool:
-	return (
-		_height_at(x0, z0) < water_level + 0.01
-		or _height_at(x0 + step, z0) < water_level + 0.01
-		or _height_at(x0, z0 + step) < water_level + 0.01
-		or _height_at(x0 + step, z0 + step) < water_level + 0.01
-	)
+## Water colour at one grid corner: clear where the sand meets the surface, reaching
+## the exported tint once the corner is `water_edge_fade` under the water line.
+func _water_vertex_colour(depth: float) -> Color:
+	var wet := smoothstep(0.0, maxf(water_edge_fade, 0.01), depth)
+	return Color(1.0, 1.0, 1.0, water_tint.a * wet)
 
 ## Braided sandbar islands: the .glb dune on each hump plus a low landable collider.
 ## Each bar is stretched, turned and bedded differently, and its long axis leans
