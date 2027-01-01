@@ -8,7 +8,9 @@ extends Node3D
 ## channels, braided sandbar islands, riparian cottonwood groves along the outer
 ## banks, harvested cornfield margins on the floodplain and washed-up driftwood
 ## perches along the waterline. The vista also lays out the stop's forage pickups,
-## landmark discoveries and the companion birds carried over from GameState.
+## landmark discoveries and the companion birds carried over from GameState, plus
+## the ambient wildlife: roosting sandhill crane flocks in the shallows and small
+## deer groups grazing at the cottonwood groves.
 ##
 ## The scene owns the warm golden-amber sunset lighting; the vista itself only
 ## builds the ground, water and props. Scattered props are visual-only except the
@@ -165,6 +167,21 @@ const HORIZON_FOG: Color = Color(0.96, 0.68, 0.40)
 @export var driftwood_scale: Vector2 = Vector2(0.9, 1.4)
 @export var driftwood_perch_radius: float = 12.0
 
+@export_group("Wildlife")
+## Roosting sandhill crane flocks at the shallow sandbar edges: one flock per
+## entry, clamped to 4-12 birds, standing in water just over their feet.
+@export var crane_flock_sizes: PackedInt32Array = PackedInt32Array([9, 6, 11, 5])
+@export var crane_scale: Vector2 = Vector2(0.92, 1.08)
+@export var crane_roost_spread: float = 2.2
+## How far under the water line the cranes' feet stand, in metres.
+@export var crane_wade_depth: float = 0.07
+## Grazing deer groups at the cottonwood groves: one group per entry, clamped
+## to 2-4 animals.
+@export var deer_herd_counts: PackedInt32Array = PackedInt32Array([3, 2, 4])
+@export var deer_scale: Vector2 = Vector2(0.92, 1.06)
+@export var deer_spread: float = 4.5
+@export var wildlife_seed: int = 9317
+
 @export_group("Landmarks")
 ## How close the bird must fly to a landmark to discover it, in metres.
 @export var landmark_discovery_radius: float = 24.0
@@ -198,6 +215,7 @@ func _ready() -> void:
 	_place_cottonwood_groves()
 	_place_cornfields()
 	_place_driftwood_perches()
+	_place_wildlife()
 	_place_landmark_perches()
 	_place_landmarks()
 	_place_forage_pickups()
@@ -792,6 +810,108 @@ func _add_perch(
 	perch.stamina_regen_multiplier = stamina_multiplier
 	perch.add_to_group("perch_points")
 	add_child(perch)
+
+## Ambient wildlife: roosting sandhill crane flocks on the wet sandbar edges and
+## small deer groups grazing at the cottonwood groves. Both are visual-only and
+## own their own idle animation, so flight, collisions and the ground probe are
+## untouched.
+func _place_wildlife() -> void:
+	_place_crane_flocks()
+	_place_deer_herds()
+
+## Roosting sandhill crane flocks at the braided islands' wet edges. Each flock
+## stands in the shallows where the sand falls into a channel, so the birds wade
+## instead of standing on the dry crown of the bar.
+func _place_crane_flocks() -> void:
+	if crane_flock_sizes.is_empty() or _sandbar_edges.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = wildlife_seed
+	var flock_total := crane_flock_sizes.size()
+	var stride := maxi(_sandbar_edges.size() / maxi(flock_total, 1), 1)
+	for index in flock_total:
+		var count := clampi(crane_flock_sizes[index], 4, 12)
+		var edge: Vector2 = _sandbar_edges[(index * stride) % _sandbar_edges.size()]
+		var flock := SandhillCraneFlock.new()
+		flock.name = "SandhillCraneFlock%d" % (index + 1)
+		flock.flock_size = count
+		flock.spawn_center = _wading_spot(edge, rng)
+		flock.spawn_radius = crane_roost_spread
+		flock.scale_range = crane_scale
+		flock.water_level = water_level
+		flock.bounds_radius = terrain_size * 0.5 - 8.0
+		flock.height_sampler = _height_at
+		flock.seed = wildlife_seed + index * 97
+		add_child(flock)
+
+## A point near `centre` where the sand sits just under the water line, so the
+## flock wades at the island's edge rather than on its dry crown.
+func _wading_spot(centre: Vector2, rng: RandomNumberGenerator) -> Vector2:
+	var target := water_level - crane_wade_depth
+	var best := centre
+	var best_error := INF
+	for attempt in 24:
+		var angle := rng.randf_range(0.0, TAU)
+		var distance := rng.randf_range(0.0, 3.5)
+		var point := centre + Vector2(cos(angle), sin(angle)) * distance
+		var error := absf(_height_at(point.x, point.y) - target)
+		if error < best_error:
+			best_error = error
+			best = point
+	return best
+
+## Grazing deer groups at the cottonwood groves. Each group stands on the dry
+## ground at the grove's edge, clear of the channels and the harvested cornfields.
+func _place_deer_herds() -> void:
+	if deer_herd_counts.is_empty() or grove_centers.is_empty():
+		return
+	var avoid_circles := _deer_avoid_circles()
+	var herd_total := deer_herd_counts.size()
+	var stride := maxi(grove_centers.size() / maxi(herd_total, 1), 1)
+	for index in herd_total:
+		var count := clampi(deer_herd_counts[index], 2, 4)
+		var grove: Vector2 = grove_centers[(index * stride) % grove_centers.size()]
+		var herd := PlatteDeerHerd.new()
+		herd.name = "PlatteDeerHerd%d" % (index + 1)
+		herd.herd_size = count
+		herd.spawn_center = _grove_edge_spot(grove)
+		herd.spawn_radius = deer_spread
+		herd.scale_range = deer_scale
+		herd.water_level = water_level
+		herd.bounds_radius = terrain_size * 0.5 - 8.0
+		herd.height_sampler = _height_at
+		herd.avoid_circles = avoid_circles
+		herd.seed = wildlife_seed + index * 131
+		add_child(herd)
+
+## The dry, channel-free spot nearest a grove centre, so the deer graze the edge
+## of the cottonwoods instead of standing in a channel or a harvested field.
+func _grove_edge_spot(grove: Vector2) -> Vector2:
+	var radii: PackedFloat32Array = PackedFloat32Array([
+		grove_radius * 0.75,
+		grove_radius,
+		grove_radius * 1.35,
+		grove_radius * 1.7,
+	])
+	for radius: float in radii:
+		for step in 12:
+			var angle := TAU * float(step) / 12.0
+			var point := grove + Vector2(cos(angle), sin(angle)) * radius
+			if _height_at(point.x, point.y) < water_level + tree_min_dryness:
+				continue
+			if _channel_mask(point.x, point.y) > 0.02:
+				continue
+			if _inside_any_cornfield(point.x, point.y, 2.0):
+				continue
+			return point
+	return grove
+
+## The harvested blocks as circles the deer keep out of.
+func _deer_avoid_circles() -> PackedVector3Array:
+	var circles := PackedVector3Array()
+	for block: Vector4 in cornfield_blocks:
+		circles.append(Vector3(block.x, block.y, Vector2(block.z, block.w).length() + 2.0))
+	return circles
 
 ## Four proximity landmarks for the HUD's discovery counter: the braided channel,
 ## a cottonwood grove, a harvested cornfield and a driftwood bend.
