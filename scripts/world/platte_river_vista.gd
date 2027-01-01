@@ -196,6 +196,7 @@ func _ready() -> void:
 	_place_driftwood_perches()
 	_place_landmarks()
 	_place_forage_pickups()
+	_place_companion_birds()
 	_spawn_companions()
 
 func _announce_arrival() -> void:
@@ -902,6 +903,41 @@ func _add_forage_pickup(pickup_id: String, display_name: String, kind: int, spot
 
 ## Brings the companions already in GameState.flock_count along for the arrival,
 ## gliding in beside the player instead of being re-recruited at this stop.
+## Places three recruitable Whooping Cranes along the Platte River: one on a sandbar,
+## one flying near cornfields, one resting near a slough.
+func _place_companion_birds() -> void:
+	var scene := load(COMPANION_SCENE_PATH) as PackedScene
+	if scene == null:
+		push_warning("PlatteRiverVista: missing companion scene %s" % COMPANION_SCENE_PATH)
+		return
+	var specs := [
+		{
+			"companion_id": "PlatteSandbarCrane",
+			"position": _sandbar_spots[0] if not _sandbar_spots.is_empty() else Vector2(0.0, -20.0),
+			"slot": CompanionBird.LEFT_BACK_SLOT,
+		},
+		{
+			"companion_id": "PlatteCornfieldCrane",
+			"position": _cornfield_patch_at(0.5),
+			"slot": CompanionBird.RIGHT_BACK_SLOT,
+		},
+		{
+			"companion_id": "PlatteSloughCrane",
+			"position": Vector2(-24.0, 30.0),
+			"slot": CompanionBird.REAR_WING_SLOT,
+		},
+	]
+	for spec in specs:
+		var companion := scene.instantiate() as CompanionBird
+		if companion == null:
+			continue
+		companion.companion_id = spec["companion_id"]
+		companion.slot = spec["slot"]
+		var pos: Vector2 = spec["position"]
+		var height := _height_at(pos.x, pos.y)
+		companion.position = Vector3(pos.x, height + 0.15, pos.y)
+		add_child(companion)
+
 func _spawn_companions() -> void:
 	var count := mini(GameState.flock_count, 3)
 	if count <= 0:

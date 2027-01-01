@@ -157,7 +157,7 @@ func _join_flock() -> void:
 	_hop_velocity = 7.0
 	_hop_timer = 0.7
 	_flap_phase = 0.0
-	print("CompanionBird %s joined the flock (%d / 3)" % [id, count])
+	print("CompanionBird %s joined the flock (%d / 6)" % [id, count])
 
 func _update_following(delta: float) -> void:
 	# Finish the takeoff arc before settling into the formation slot.
