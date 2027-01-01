@@ -11,11 +11,13 @@ extends CharacterBody3D
 ## behind the new heading. The wing beat itself lives in bird_model.gd.
 ##
 ## PERCHED is entered automatically when the bird touches down gently on the
-## terrain or the crane nest, or with E next to an elevated perch point (the
-## delta tower roof or the park sign crossbeam). While perched the wings fold,
-## W/S hop and walk slowly, A/D pivot, and Space takes off again. Perched
-## resting regenerates stamina faster than flying, and perches a little faster
-## still.
+## terrain or the crane nest, or with E next to an elevated perch point (a
+## landmark deck, the delta tower roof or the park sign crossbeam). Touchdown eases
+## the feet flush onto the surface instead of snapping the body down, and an edge
+## landing (a sandbar rim or the lip of a deck) is caught from a little further
+## out. While perched the wings fold, W/S hop and walk slowly, A/D pivot, and Space
+## takes off again. Perched resting regenerates stamina faster than flying, and
+## perches a little faster still.
 
 const FLAP_COOLDOWN := 0.12
 ## Seconds a spacebar flap keeps the wings beating hard (see bird_model.gd).
@@ -45,6 +47,33 @@ const LANDING_PROBE_LENGTH := 24.0
 const LANDING_MAX_HEIGHT := 2.5
 const LANDING_MAX_FALL_SPEED := 8.0
 const LANDING_MAX_SPEED := 18.0
+## Extra landing reach granted where the ground falls away around the bird (a
+## sandbar rim or the lip of a ledge), so an edge landing still catches instead of
+## hovering a hand's width above the drop.
+const LANDING_EDGE_TOLERANCE := 1.4
+## Side probes, about a body length out, used to tell whether the surface around a
+## landing drops away.
+const EDGE_PROBE_OFFSETS := [
+	Vector3(1.1, 0.0, 0.0),
+	Vector3(-1.1, 0.0, 0.0),
+	Vector3(0.0, 0.0, 1.1),
+	Vector3(0.0, 0.0, -1.1),
+]
+## A side probe this much lower than the landing point marks it as an edge. A low
+## sandbar's wet rim only falls about a hand's width per metre, so the threshold is
+## deliberately shallow.
+const EDGE_PROBE_DROP := 0.25
+## Metres per second at which the perched body eases onto the surface it stands
+## on, and the gap below which the feet count as flush.
+const PERCH_SETTLE_SPEED := 6.0
+const FOOT_FLUSH_EPSILON := 0.02
+## How far above a surface the body still eases flush instead of falling. It
+## covers the whole landing reach plus the edge bonus, so a touchdown settles
+## smoothly and a hop only arcs on the way up.
+const PERCH_SURFACE_TOLERANCE := LANDING_MAX_HEIGHT + LANDING_EDGE_TOLERANCE
+## Extra fraction of a perch's prompt radius kept while its prompt is already up,
+## so drifting along the boundary cannot flicker the label on and off.
+const PERCH_PROMPT_HYSTERESIS := 0.12
 ## Rate at which a landing-flare nose pitch settles back to level after touchdown.
 const PERCH_PITCH_SETTLE_RATE := 3.5
 ## Slow ground locomotion while perched.
@@ -125,7 +154,8 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 @export var takeoff_wing_beat_time: float = 0.8
 ## Duration of the smooth swoop-to-perch ease-out transition, in seconds.
 @export var perch_approach_time: float = 0.65
-## Soft settle bounce height (world units) applied when the bird touches down.
+## How far above the perch surface the swoop finishes, so the body can ease the
+## last centimetres down flush instead of dipping into the perch and bouncing.
 @export var perch_settle_bounce: float = 0.10
 ## How long re-triggering a perch is locked after landing, in seconds.
 @export var perch_lockout: float = 0.5
@@ -169,6 +199,9 @@ var _perch: PerchPoint = null
 ## player leaves the perch's radius so the old "[E] Perch: ..." cannot reappear
 ## (or linger) immediately after a takeoff.
 var _prompt_suppressed_perch: PerchPoint = null
+## Perch currently advertised by the prompt, so its radius can stay slightly
+## widened while the label is up instead of flickering on the boundary.
+var _prompt_perch: PerchPoint = null
 ## Tween-driven approach state for the smooth swoop-to-perch transition.
 var _approach_tween: Tween = null
 var _approach_start: Vector3 = Vector3.ZERO
@@ -521,6 +554,7 @@ func _begin_takeoff() -> void:
 	_airspeed = 0.0
 	_flap_timer = 0.0
 	_climb_effort = 0.0
+	_ground_speed = 0.0
 	velocity = Vector3.ZERO
 	velocity.y = takeoff_impulse
 	# Hold off auto-landing until the ramp has carried the bird clear of the perch.
@@ -621,13 +655,38 @@ func _check_ground(pre_fall_speed: float, pre_horizontal_speed: float) -> void:
 	# Only land on surfaces the bird can stand on flat-ish; slopes keep it flying.
 	if normal.y < 0.7:
 		return
-	if global_position.distance_to(ground.position) > LANDING_MAX_HEIGHT:
+	if not _within_landing_reach(ground.position):
 		return
 	if pre_fall_speed < -LANDING_MAX_FALL_SPEED:
 		return
 	if pre_horizontal_speed > LANDING_MAX_SPEED:
 		return
 	_land_on_surface(ground.position, normal, null)
+
+## True when the surface below is close enough to snap onto. The reach grows by
+## LANDING_EDGE_TOLERANCE where the ground drops away around the bird, so a landing
+## on a sandbar rim or a ledge catches instead of hovering over the edge.
+func _within_landing_reach(surface_point: Vector3) -> bool:
+	var gap := global_position.distance_to(surface_point)
+	if gap <= LANDING_MAX_HEIGHT:
+		return true
+	if gap > LANDING_MAX_HEIGHT + LANDING_EDGE_TOLERANCE:
+		return false
+	return _surface_drops_away(surface_point)
+
+## True when the ground around `surface_point` falls away, which marks the point as
+## an edge rather than open ground.
+func _surface_drops_away(surface_point: Vector3) -> bool:
+	for offset: Vector3 in EDGE_PROBE_OFFSETS:
+		var origin := surface_point + offset + Vector3.UP * 2.0
+		var end := surface_point + offset - Vector3.UP * LANDING_PROBE_LENGTH
+		var query := PhysicsRayQueryParameters3D.create(origin, end, GROUND_COLLISION_MASK, [self])
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if hit.is_empty():
+			return true
+		if hit.position.y < surface_point.y - EDGE_PROBE_DROP:
+			return true
+	return false
 
 func _land_on_surface(surface_point: Vector3, normal: Vector3, perch: PerchPoint) -> void:
 	state = FlightState.PERCHED
@@ -645,9 +704,13 @@ func _land_on_surface(surface_point: Vector3, normal: Vector3, perch: PerchPoint
 	_climb_effort = 0.0
 	_hop_velocity = Vector3.ZERO
 	_hop_timer = 0.0
+	# Drop any leftover walk speed so the bird settles where it touched down
+	# instead of sliding on for a few frames.
+	_ground_speed = 0.0
 	_land_cooldown = 0.0
 	_takeoff_time = 0.0
-	global_position = surface_point + _ground_normal * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
+	# The feet ease onto the surface in _update_perched; teleporting the body here
+	# would pop it down the last stretch of the descent.
 	_align_to_ground()
 	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
 	if perch == null:
@@ -687,7 +750,11 @@ func _approach_perch(perch: PerchPoint) -> void:
 	var tween := get_tree().create_tween()
 	tween.set_trans(Tween.TRANS_QUAD)
 	tween.set_ease(Tween.EASE_OUT)
-	tween.tween_property(self, "global_position", _approach_target, perch_approach_time)
+	# The swoop finishes a hand's width above the deck so the body can ease the last
+	# centimetres down flush instead of arriving on an asymptotic tail.
+	tween.tween_property(
+		self, "global_position", _approach_target + Vector3.UP * perch_settle_bounce, perch_approach_time
+	)
 	tween.tween_callback(_on_approach_finished)
 	_approach_tween = tween
 
@@ -755,18 +822,16 @@ func _on_approach_finished() -> void:
 	_climb_effort = 0.0
 	_hop_velocity = Vector3.ZERO
 	_hop_timer = 0.0
+	_ground_speed = 0.0
 	_land_cooldown = perch_lockout
 	_takeoff_time = 0.0
-	global_position = _approach_target
+	# Arrive a hand's width high and let _update_perch_perch ease the feet down
+	# flush, so the crane settles onto the deck instead of dipping into it and
+	# bouncing back out.
+	global_position = _approach_target + Vector3.UP * perch_settle_bounce
 	_ground_point = _approach_target
 	_approach_duration = 0.0
 	_approach_elapsed = 0.0
-	# Soft settle bounce: dip slightly then settle onto the perch surface.
-	var bounce := get_tree().create_tween()
-	bounce.set_trans(Tween.TRANS_QUAD)
-	bounce.set_ease(Tween.EASE_OUT_IN)
-	bounce.tween_property(self, "global_position", _approach_target + Vector3(0.0, -perch_settle_bounce, 0.0), 0.10)
-	bounce.tween_property(self, "global_position", _approach_target, 0.15)
 	bird_model.set_flight_state(0.0, 0.0, 0.0, true)
 	perched.emit(_perch.display_name)
 
@@ -798,12 +863,13 @@ func is_perched() -> bool:
 func _update_perched(delta: float) -> void:
 	# Settle any landing-flare nose pitch back to level while folded.
 	_pitch = move_toward(_pitch, 0.0, PERCH_PITCH_SETTLE_RATE * delta)
-	if _perch != null:
+	if _perch != null and is_instance_valid(_perch):
 		_update_perch_perch(delta)
 	else:
+		_perch = null
 		_update_ground_perched(delta)
 
-## Perch pose: hold the bird above the perch and let the player pivot in place.
+## Perch pose: hold the bird flush on the perch surface and let the player pivot.
 func _update_perch_perch(delta: float) -> void:
 	var turn_input := Input.get_axis("move_left", "move_right")
 	if absf(turn_input) > 0.001:
@@ -812,6 +878,9 @@ func _update_perch_perch(delta: float) -> void:
 	_yaw_rate = 0.0
 	velocity = Vector3.ZERO
 	_hop_velocity = Vector3.ZERO
+	_ground_normal = Vector3.UP
+	_ground_point = _perch.global_position
+	_settle_feet(_ground_point, _ground_normal, delta)
 	global_transform.basis = Basis(Vector3.UP, _heading) * Basis(Vector3.RIGHT, _pitch)
 
 ## Terrain/nest perch: slow hops and walking with the directional keys.
@@ -842,19 +911,34 @@ func _update_ground_perched(delta: float) -> void:
 		if normal.y > 0.7:
 			_ground_normal = normal.normalized()
 			_ground_point = ground.position
-			var surface_y: float = ground.position.y + _ground_normal.y * BIRD_RADIUS
-			if _hop_velocity.y <= 0.0 and global_position.y <= surface_y + 0.2:
-				global_position.y = surface_y
-				_hop_velocity.y = 0.0
-			else:
-				_hop_velocity.y -= hop_gravity * delta
-				global_position.y += _hop_velocity.y * delta
-				if global_position.y <= surface_y:
-					global_position.y = surface_y
-					_hop_velocity.y = 0.0
+			_track_surface(ground.position, delta)
 
 	velocity = Vector3(forward.x * _ground_speed, _hop_velocity.y, forward.z * _ground_speed)
 	_align_to_ground()
+
+## Keeps the feet on the terrain while walking: hops arc and fall normally, and
+## everything else eases flush so a slope or a landing frame never pops the body.
+func _track_surface(surface_point: Vector3, delta: float) -> void:
+	var target_y := surface_point.y + _ground_normal.y * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
+	if _hop_velocity.y <= 0.0 and global_position.y - target_y <= PERCH_SURFACE_TOLERANCE:
+		_settle_feet(surface_point, _ground_normal, delta)
+		_hop_velocity.y = 0.0
+		return
+	_hop_velocity.y -= hop_gravity * delta
+	global_position.y += _hop_velocity.y * delta
+	if global_position.y <= target_y:
+		global_position.y = target_y
+		_hop_velocity.y = 0.0
+
+## Eases the body onto a surface so the feet end flush: the gap closes at
+## PERCH_SETTLE_SPEED, so a landing never pops and the last centimetres of a perch
+## swoop never hang above the deck.
+func _settle_feet(surface_point: Vector3, normal: Vector3, delta: float) -> void:
+	var target_y := surface_point.y + normal.y * (BIRD_RADIUS + GROUND_SNAP_OFFSET)
+	if absf(global_position.y - target_y) <= FOOT_FLUSH_EPSILON:
+		global_position.y = target_y
+		return
+	global_position.y = move_toward(global_position.y, target_y, PERCH_SETTLE_SPEED * delta)
 
 ## Rebuild the bird basis from the heading and the current ground normal so it
 ## sits flat on the surface while keeping its facing direction.
@@ -868,7 +952,10 @@ func _align_to_ground() -> void:
 func _forward_from_heading(yaw: float) -> Vector3:
 	return Vector3(-sin(yaw), 0.0, -cos(yaw))
 
-func _find_near_perch(excluded: PerchPoint = null) -> PerchPoint:
+## Nearest perch inside its prompt radius, ignoring `excluded`. The perch whose
+## prompt is already showing keeps a slightly wider radius, so the label does not
+## flicker while the bird hovers on the boundary.
+func _find_near_perch(excluded: PerchPoint = null, current: PerchPoint = null) -> PerchPoint:
 	var best: PerchPoint = null
 	var best_distance := INF
 	for node in get_tree().get_nodes_in_group("perch_points"):
@@ -876,7 +963,10 @@ func _find_near_perch(excluded: PerchPoint = null) -> PerchPoint:
 		if perch == null or not is_instance_valid(perch) or perch == excluded:
 			continue
 		var distance := global_position.distance_to(perch.global_position)
-		if distance <= _perch_radius(perch) and distance < best_distance:
+		var radius := _perch_radius(perch)
+		if perch == current:
+			radius *= 1.0 + PERCH_PROMPT_HYSTERESIS
+		if distance <= radius and distance < best_distance:
 			best = perch
 			best_distance = distance
 	return best
@@ -892,17 +982,32 @@ func _set_perch_prompt(visible: bool, text: String) -> void:
 
 func _update_perch_prompt() -> void:
 	# Clear the takeoff suppression once the player is outside the perch they
-	# left, so a later return can advertise it again.
+	# left, so a later return can advertise it again. The radius matches the
+	# prompt's own hysteresis, so the label cannot come back on the frame the
+	# suppression lifts.
 	if _prompt_suppressed_perch != null:
-		if not is_instance_valid(_prompt_suppressed_perch) or global_position.distance_to(_prompt_suppressed_perch.global_position) > _perch_radius(_prompt_suppressed_perch):
+		if not is_instance_valid(_prompt_suppressed_perch):
 			_prompt_suppressed_perch = null
+		else:
+			var suppressed_radius := (
+				_perch_radius(_prompt_suppressed_perch) * (1.0 + PERCH_PROMPT_HYSTERESIS)
+			)
+			if global_position.distance_to(_prompt_suppressed_perch.global_position) > suppressed_radius:
+				_prompt_suppressed_perch = null
 
 	# While taking off, the perch just left is excluded so its prompt cannot
 	# snap back on the first frame after E/Space; a different nearby perch is
 	# still advertised. Distance is re-checked every frame, so leaving a perch's
 	# radius clears the label immediately.
-	var perch := _find_near_perch(_prompt_suppressed_perch)
-	var visible := perch != null and (state == FlightState.FLYING or perch != _perch)
+	var perch := _find_near_perch(_prompt_suppressed_perch, _prompt_perch)
+	# The swoop is a committed move and the perch under the bird is already its own:
+	# neither advertises a prompt, so the label cannot hang over the landing.
+	var visible := (
+		perch != null
+		and state != FlightState.APPROACHING_PERCH
+		and perch != _perch
+	)
+	_prompt_perch = perch if visible else null
 	var text := ""
 	if visible:
 		text = "[E] Perch: %s" % perch.display_name
