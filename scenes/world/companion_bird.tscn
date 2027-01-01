@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://scenes/world/companion_bird.gd" id="1_companion"]
 
 [sub_resource type="SphereShape3D" id="Sphere_prox"]
-radius = 8.0
+radius = 4.0
 
 [node name="CompanionBird" type="Node3D" unique_id=301001001]
 script = ExtResource("1_companion")
