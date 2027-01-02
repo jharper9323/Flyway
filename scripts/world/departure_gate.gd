@@ -25,12 +25,20 @@ signal departure_triggered()
 ## from hijacking another bird's flyway.
 @export var required_next_stop_name: String = ""
 ## Announce the arrival here instead of leaving it to the next scene.
+## Kept for scene compatibility; the destination scene announces its own arrival.
 @export var announce_arrival: bool = false
-## Seconds the tailwind corridor carries the bird before the hand-off.
 ## Minimum forage required before southward departure.
 @export var min_forage_for_departure: int = 6
 ## Minimum flock count required before southward departure.
 @export var min_flock_for_departure: int = 3
+## Demo builds skip the full stopover threaded load and end on the demo screen.
+## Wood Buffalo demo preset: demo_mode = true, min_flight_duration = 16.0.
+@export var migration_demo_mode: bool = false
+## Minimum flight time in seconds before the destination scene is swapped in.
+## Wood Buffalo full-game preset: demo_mode = false, min_flight_duration = 7.0.
+@export var migration_min_flight_duration: float = 7.0
+## Seconds the tailwind corridor carries the bird before the hand-off.
+## Retained for scene compatibility; the transition manager owns the hand-off.
 @export var transition_delay: float = 0.9
 
 @export var wind_direction: Vector3 = Vector3(0.0, 0.0, 1.0):
@@ -51,6 +59,7 @@ func _ready() -> void:
 	monitorable = true
 	body_entered.connect(_on_body_entered)
 	body_exited.connect(_on_body_exited)
+	departure_triggered.connect(_on_departure_triggered)
 
 func _on_body_entered(body: Node3D) -> void:
 	if body is CharacterBody3D:
@@ -63,12 +72,12 @@ func _on_body_entered(body: Node3D) -> void:
 ## True when this gate belongs to the active species' current leg. A named
 ## next stopover keeps a crane-only scene from hijacking another bird's flyway.
 func _can_depart() -> bool:
-	var target := _target_index()
+	var target: int = _target_index()
 	if target < 0 or GameState.current_stop_index > target:
 		return false
 	if required_next_stop_name.is_empty():
 		return true
-	var route := GameState.get_route()
+	var route: PackedStringArray = GameState.get_route()
 	if target >= route.size():
 		return false
 	return route[target] == required_next_stop_name
@@ -95,21 +104,26 @@ func _physics_process(delta: float) -> void:
 			body.velocity += push
 	_apply_stamina_relief(delta)
 
-## Advances the route to the next stopover and hands the run to the next scene.
+## Hands the run to the migration flight. The route is deliberately not advanced
+## here: the transition manager swaps in the destination and updates the stop
+## metadata only at the final swap, so the departing HUD cannot show Stop 2 while
+## the bird is still over Wood Buffalo or in the migration scene.
 func _depart() -> void:
 	GameState.departure_ready = true
-	var target := _target_index()
-	while GameState.current_stop_index < target and not GameState.is_migration_complete():
-		GameState.advance_stop(false)
-	if announce_arrival:
-		GameState.announce_stop_arrival()
-	departed.emit(GameState.get_current_stop_name())
+	var target: int = _target_index()
+	departed.emit(_target_stop_name(target))
 	if next_scene_path.is_empty():
 		return
-	await get_tree().create_timer(transition_delay).timeout
-	# The pause overlay may have been opened while the corridor carried the bird.
-	get_tree().paused = false
-	get_tree().change_scene_to_file(next_scene_path)
+	departure_triggered.emit()
+
+func _on_departure_triggered() -> void:
+	GameState.request_migration_transition(next_scene_path, _target_index(), migration_demo_mode, migration_min_flight_duration)
+
+func _target_stop_name(target: int) -> String:
+	var route: PackedStringArray = GameState.get_route()
+	if target >= 0 and target < route.size():
+		return route[target]
+	return GameState.get_current_stop_name()
 
 ## The player bird is the CharacterBody3D that exposes stamina.
 func _is_bird(body: Node) -> bool:
