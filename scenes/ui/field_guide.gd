@@ -644,7 +644,7 @@ func _focus_relative(step: int, horizontal: bool) -> void:
 		if target % 2 != index % 2:
 			return
 	else:
-		target = index + step * 2
+		target = index + step
 		if target < 0 or target >= visible.size():
 			return
 	visible[target].panel.grab_focus()
