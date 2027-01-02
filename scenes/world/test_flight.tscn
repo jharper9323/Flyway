@@ -1,4 +1,4 @@
-[gd_scene format=3]
+[gd_scene load_steps=25 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player/bird_player.tscn" id="1_xqrj7"]
 [ext_resource type="PackedScene" path="res://scenes/world/thermal_column.tscn" id="2_b1ak2"]
@@ -90,6 +90,24 @@ material = SubResource("ShaderMaterial_gate")
 [sub_resource type="BoxShape3D" id="BoxShape3D_gate"]
 size = Vector3(56, 18, 12)
 
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_departure"]
+emission_shape = 1
+emission_sphere_radius = 1.5
+direction = Vector3(0, 1, 0)
+spread = 15.0
+initial_velocity_min = 1.5
+initial_velocity_max = 3.0
+gravity = Vector3(0, 0.5, 0)
+scale_min = 0.6
+scale_max = 1.0
+color = Color(1, 0.92, 0.6, 0.7)
+
+[sub_resource type="SphereMesh" id="SphereMesh_departure"]
+radius = 0.08
+height = 0.16
+radial_segments = 6
+rings = 4
+
 [node name="TestFlight" type="Node3D" unique_id=8119997]
 
 [node name="Sun" type="DirectionalLight3D" parent="." unique_id=353765099]
@@ -175,24 +193,6 @@ transition_delay = 0.9
 wind_direction = Vector3(0, 0, 1)
 boost_speed = 14.0
 stamina_drain_multiplier = 0.35
-
-[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_departure"]
-emission_shape = 1
-emission_sphere_radius = 1.5
-direction = Vector3(0, 1, 0)
-spread = 15.0
-initial_velocity_min = 1.5
-initial_velocity_max = 3.0
-gravity = Vector3(0, 0.5, 0)
-scale_min = 0.6
-scale_max = 1.0
-color = Color(1, 0.92, 0.6, 0.7)
-
-[sub_resource type="SphereMesh" id="SphereMesh_departure"]
-radius = 0.08
-height = 0.16
-radial_segments = 6
-rings = 4
 
 [node name="ThermalColumn" type="GPUParticles3D" parent="DepartureGate"]
 amount = 30
