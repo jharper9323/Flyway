@@ -12,6 +12,8 @@ extends Area3D
 		wind_direction = value
 		if wind_direction.length() > 0.0:
 			wind_direction = wind_direction.normalized()
+		if is_node_ready():
+			_align_ribbons_to_wind()
 
 @export var boost_speed: float = 10.0
 ## Stamina drain multiplier for the player while inside (1.0 = normal drain,
@@ -28,6 +30,13 @@ func _ready() -> void:
 	body_entered.connect(_on_body_entered)
 	body_exited.connect(_on_body_exited)
 	_align_ribbons_to_wind()
+	# The current can be rotated/moved after _ready() and wind_direction is
+	# authored in world space, so re-align ribbons whenever the transform changes.
+	set_notify_transform(true)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSFORM_CHANGED and is_node_ready():
+		_align_ribbons_to_wind()
 
 func _align_ribbons_to_wind() -> void:
 	if _ribbons == null:
