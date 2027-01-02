@@ -21,6 +21,9 @@ signal rare_collectible_collected(display_name: String, count: int)
 signal flock_joined(count: int)
 ## Emitted when a forage pickup is collected; count is 1..FORAGE_TOTAL.
 signal forage_collected(display_name: String, count: int)
+## Emitted when a stamina course is cleared for the first time; the manager has
+## already raised max stamina by `bonus`.
+signal stamina_course_completed(course_id: String, display_name: String, bonus: float)
 ## Emitted when the thermal chain count changes.
 signal thermal_chain_changed(count: int)
 ## Emitted when the player chains three unique thermals without landing or flapping.
@@ -78,6 +81,9 @@ var departure_ready: bool = false
 ## Permanent max-stamina upgrades earned from forage. BirdPlayer adds this on top of
 ## the species' base stamina, so every upgrade survives the stopover scene change.
 var max_stamina_bonus: float = 0.0
+## One-shot ids of stamina courses cleared this run. A course can only award its
+## +15..+20 max-stamina bonus once, even if its final gate is re-entered.
+var completed_stamina_course_ids: Array[String] = []
 ## Consecutive unique thermals entered without landing or flapping (Catch the Draft bonus).
 var thermal_chain_count: int = 0
 ## Thermal ids in the current chain, kept unique so re-entries don't double-count.
@@ -171,6 +177,7 @@ func reset_stops(start_clock: bool = true) -> void:
 	stop_forage = 0
 	departure_ready = false
 	max_stamina_bonus = 0.0
+	completed_stamina_course_ids.clear()
 	_clock_running = start_clock
 	current_stop_index_changed.emit(current_stop_index)
 
@@ -313,6 +320,26 @@ func increase_max_stamina(amount: float) -> void:
 	bird.set("max_stamina", max_stamina + amount)
 	bird.set("stamina", bird.get("max_stamina"))
 	bird.stamina_changed.emit(1.0)
+
+## True when this stamina course id was already cleared in the current run.
+func has_completed_stamina_course(course_id: String) -> bool:
+	return course_id in completed_stamina_course_ids
+
+## Locks a one-shot course id and returns false when it was already cleared.
+func register_stamina_course_completion(course_id: String) -> bool:
+	if course_id.is_empty() or has_completed_stamina_course(course_id):
+		return false
+	completed_stamina_course_ids.append(course_id)
+	return true
+
+## Clears a stamina course exactly once: locks the id, raises max stamina by
+## `bonus` (+15..+20 per course) and emits the HUD toast signal.
+func complete_stamina_course(course_id: String, display_name: String, bonus: float) -> bool:
+	if not register_stamina_course_completion(course_id):
+		return false
+	increase_max_stamina(bonus)
+	stamina_course_completed.emit(course_id, display_name, bonus)
+	return true
 
 ## Recruits a companion bird into the flock. Safe to call more than once per bird.
 func join_flock(companion_id: String) -> int:

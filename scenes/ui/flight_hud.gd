@@ -143,6 +143,8 @@ func _ready() -> void:
 		GameState.catch_the_draft_completed.connect(_on_catch_the_draft_completed)
 	if GameState.has_signal("forage_collected"):
 		GameState.forage_collected.connect(_on_forage_collected)
+	if GameState.has_signal("stamina_course_completed"):
+		GameState.stamina_course_completed.connect(_on_stamina_course_completed)
 	if GameState.has_signal("postcard_mode_changed"):
 		GameState.postcard_mode_changed.connect(_on_postcard_mode_changed)
 	var vista := get_node_or_null("../WoodBuffaloVista")
@@ -385,6 +387,9 @@ func _update_flock() -> void:
 func _on_forage_collected(display_name: String, count: int) -> void:
 	_show_toast("Foraged %s! +5 Max Stamina" % display_name)
 	_update_forage()
+
+func _on_stamina_course_completed(_course_id: String, display_name: String, bonus: float) -> void:
+	_show_toast("%s cleared! +%d Max Stamina" % [display_name, int(bonus)])
 
 func _update_forage() -> void:
 	if _forage_label == null:

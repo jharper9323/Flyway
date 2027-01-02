@@ -1,36 +1,63 @@
-[gd_scene format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/world/wind_current.gd" id="1_6j2m9"]
 
 [sub_resource type="Curve" id="Curve_wind"]
-_data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(0.2, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
+_data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(0.25, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
 point_count = 3
 
 [sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_wind"]
-sections = 12
-section_length = 0.6
+sections = 14
+section_length = 0.65
 section_segments = 4
 curve = SubResource("Curve_wind")
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wind"]
 transparency = 1
 shading_mode = 0
-albedo_color = Color(0.95, 0.9, 0.75, 0.5)
+albedo_color = Color(1.0, 0.9, 0.72, 0.18)
+blend_mode = 1
 cull_mode = 2
 vertex_color_use_as_albedo = true
 use_particle_trails = true
 
 [sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_wind"]
 emission_shape = 3
-emission_box_extents = Vector3(3.0, 1.0, 6.0)
+emission_box_extents = Vector3(2.5, 0.6, 5.0)
 direction = Vector3(0, 0, -1)
-spread = 12.0
-initial_velocity_min = 6.0
-initial_velocity_max = 10.0
+spread = 8.0
+initial_velocity_min = 4.0
+initial_velocity_max = 8.0
 gravity = Vector3(0, 0, 0)
-scale_min = 0.6
-scale_max = 1.0
-color = Color(1, 0.95, 0.8, 0.6)
+scale_min = 0.5
+scale_max = 0.9
+color = Color(1.0, 0.92, 0.75, 0.42)
+
+[sub_resource type="SphereMesh" id="SphereMesh_mote"]
+radius = 0.05
+height = 0.10
+radial_segments = 6
+rings = 4
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mote"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(1.0, 0.95, 0.8, 0.3)
+blend_mode = 1
+cull_mode = 2
+vertex_color_use_as_albedo = true
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_mote"]
+emission_shape = 3
+emission_box_extents = Vector3(2.5, 0.8, 5.0)
+direction = Vector3(0, 0.25, -1)
+spread = 12.0
+initial_velocity_min = 1.5
+initial_velocity_max = 3.5
+gravity = Vector3(0, -0.05, 0)
+scale_min = 0.3
+scale_max = 0.7
+color = Color(1.0, 0.95, 0.8, 0.75)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_p9q3v"]
 size = Vector3(6.0, 6.0, 12.0)
@@ -41,14 +68,24 @@ collision_mask = 1
 script = ExtResource("1_6j2m9")
 
 [node name="Ribbons" type="GPUParticles3D" parent="."]
-amount = 12
-lifetime = 1.5
+amount = 8
+lifetime = 1.8
 trail_enabled = true
-trail_lifetime = 0.8
+trail_lifetime = 1.0
 draw_order = 3
 process_material = SubResource("ParticleProcessMaterial_wind")
 draw_pass_1 = SubResource("RibbonTrailMesh_wind")
 material_override = SubResource("StandardMaterial3D_wind")
+cast_shadow = 0
+visibility_aabb = AABB(-4, -2, -7, 8, 4, 14)
+
+[node name="Motes" type="GPUParticles3D" parent="."]
+amount = 36
+lifetime = 4.0
+trail_enabled = false
+process_material = SubResource("ParticleProcessMaterial_mote")
+draw_pass_1 = SubResource("SphereMesh_mote")
+material_override = SubResource("StandardMaterial3D_mote")
 cast_shadow = 0
 visibility_aabb = AABB(-4, -2, -7, 8, 4, 14)
 
