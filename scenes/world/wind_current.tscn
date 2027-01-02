@@ -16,12 +16,14 @@ curve = SubResource("Curve_wind")
 transparency = 1
 shading_mode = 0
 albedo_color = Color(0.95, 0.9, 0.75, 0.5)
-cull_mode = 0
+cull_mode = 2
+vertex_color_use_as_albedo = true
+use_particle_trails = true
 
 [sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_wind"]
 emission_shape = 3
 emission_box_extents = Vector3(3.0, 1.0, 6.0)
-direction = Vector3(0, 0, 1)
+direction = Vector3(0, 0, -1)
 spread = 12.0
 initial_velocity_min = 6.0
 initial_velocity_max = 10.0
@@ -46,6 +48,7 @@ trail_lifetime = 0.8
 draw_order = 3
 process_material = SubResource("ParticleProcessMaterial_wind")
 draw_pass_1 = SubResource("RibbonTrailMesh_wind")
+material_override = SubResource("StandardMaterial3D_wind")
 cast_shadow = 0
 visibility_aabb = AABB(-4, -2, -7, 8, 4, 14)
 
