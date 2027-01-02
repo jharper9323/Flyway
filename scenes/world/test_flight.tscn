@@ -1,4 +1,4 @@
-[gd_scene load_steps=26 format=3]
+[gd_scene load_steps=29 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player/bird_player.tscn" id="1_xqrj7"]
 [ext_resource type="PackedScene" path="res://scenes/world/thermal_column.tscn" id="2_b1ak2"]
@@ -11,7 +11,6 @@
 [ext_resource type="PackedScene" path="res://scenes/world/wood_buffalo_vista.tscn" id="9_vista"]
 [ext_resource type="PackedScene" path="res://scenes/ui/migration_journal.tscn" id="10_journal"]
 [ext_resource type="PackedScene" path="res://scenes/ui/field_guide.tscn" id="11_field_guide"]
-[ext_resource type="Shader" path="res://shaders/wind_streak.gdshader" id="11_gate_streak"]
 [ext_resource type="Script" path="res://scenes/world/goal_ring.gd" id="12_goal"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_wb1"]
@@ -75,18 +74,53 @@ radius = 3.0
 height = 1.0
 radius = 3.1
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_gate"]
-render_priority = 0
-shader = ExtResource("11_gate_streak")
-shader_parameter/streak_color = Color(1, 0.82, 0.55, 1)
-shader_parameter/opacity = 0.06
-shader_parameter/streak_density = 18.0
-shader_parameter/streak_speed = 0.3
-shader_parameter/edge_softness = 0.7
+[sub_resource type="Curve" id="Curve_wind_streak"]
+_data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(0.25, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
+point_count = 3
 
-[sub_resource type="PlaneMesh" id="PlaneMesh_gate"]
-size = Vector2(54, 16)
-material = SubResource("ShaderMaterial_gate")
+[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_wind_streak"]
+sections = 18
+section_length = 0.5
+section_segments = 4
+curve = SubResource("Curve_wind_streak")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_wind_streak"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(1.0, 0.86, 0.62, 0.55)
+cull_mode = 2
+vertex_color_use_as_albedo = true
+use_particle_trails = true
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_wind_streak"]
+emission_shape = 1
+emission_sphere_radius = 1.2
+direction = Vector3(0, 0, 1)
+spread = 4.0
+initial_velocity_min = 8.0
+initial_velocity_max = 14.0
+gravity = Vector3(0, 0, 0)
+scale_min = 0.4
+scale_max = 0.9
+color = Color(1, 0.9, 0.7, 0.8)
+
+[sub_resource type="SphereMesh" id="SphereMesh_mote"]
+radius = 0.06
+height = 0.12
+radial_segments = 6
+rings = 4
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_mote"]
+emission_shape = 1
+emission_sphere_radius = 2.0
+direction = Vector3(0, 0, 1)
+spread = 6.0
+initial_velocity_min = 1.0
+initial_velocity_max = 2.5
+gravity = Vector3(0, 0.2, 0)
+scale_min = 0.3
+scale_max = 0.7
+color = Color(1, 0.95, 0.8, 0.5)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_gate"]
 size = Vector3(56, 18, 12)
@@ -202,6 +236,27 @@ process_material = SubResource("ParticleProcessMaterial_departure")
 draw_pass_1 = SubResource("SphereMesh_departure")
 cast_shadow = 0
 visibility_aabb = AABB(-6, 0, -6, 12, 40, 12)
+
+[node name="WindRibbons" type="GPUParticles3D" parent="DepartureGate"]
+amount = 14
+lifetime = 1.6
+trail_enabled = true
+trail_lifetime = 0.9
+draw_order = 4
+process_material = SubResource("ParticleProcessMaterial_wind_streak")
+draw_pass_1 = SubResource("RibbonTrailMesh_wind_streak")
+material_override = SubResource("StandardMaterial3D_wind_streak")
+cast_shadow = 0
+visibility_aabb = AABB(-6, 0, -6, 12, 30, 12)
+
+[node name="DriftingMotes" type="GPUParticles3D" parent="DepartureGate"]
+amount = 40
+lifetime = 5.0
+trail_enabled = false
+process_material = SubResource("ParticleProcessMaterial_mote")
+draw_pass_1 = SubResource("SphereMesh_mote")
+cast_shadow = 0
+visibility_aabb = AABB(-6, 0, -6, 12, 30, 12)
 
 [node name="Shape" type="CollisionShape3D" parent="DepartureGate"]
 shape = SubResource("BoxShape3D_gate")

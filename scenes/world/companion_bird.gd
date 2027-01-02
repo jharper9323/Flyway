@@ -104,6 +104,16 @@ const ORBIT_FLAP_HZ: float = 1.15
 ## are negated per side so the pair tucks symmetrically.
 const FOLDED_WING_SWEEP: float = 1.2
 const FOLDED_WING_DROP: float = 0.28
+## Minimum height a companion keeps above terrain/roofs while perched or steering,
+## in metres. The old grass-level perch hover and low swoops violated this floor.
+const MIN_COMPANION_CLEARANCE: float = 3.0
+## Bison are visual-only, so raycasts cannot see them; keep this much altitude
+## above a herd and this much horizontal distance when orbiting near one.
+const BISON_CLEARANCE_HEIGHT: float = 5.0
+const BISON_AVOID_RADIUS: float = 7.0
+## Collision layers the companion treats as solid floor/roof: terrain, nest, park
+## sign and delta tower. The player and the companion itself are excluded per query.
+const COMPANION_COLLISION_MASK: int = 1 | 4 | 8 | 16
 ## How quickly the wings ease between the flapping and folded poses.
 const FOLD_WING_RESPONSE: float = 6.0
 ## Slowest beat while airborne, in beats/sec. The beat scales with the player's
@@ -153,6 +163,9 @@ var _wing_rest_basis: Array[Basis] = []
 var _wing_sides: Array[float] = []
 ## 0..1 blend between the flapping pose and the folded perch pose.
 var _fold_blend: float = 0.0
+## Cached bison nodes for the low-altitude avoidance pass (refreshed once a second).
+var _bison_cache: Array[Node3D] = []
+var _bison_cache_timer: float = 0.0
 
 func _ready() -> void:
 	_rest_position = global_position
@@ -310,6 +323,9 @@ func _pursue(target: Vector3, delta: float, max_speed: float) -> void:
 		desired = desired.normalized() * max_speed
 	_velocity = _velocity.lerp(desired, 1.0 - exp(-follow_speed * delta))
 	global_position += _velocity * delta
+	# The formation/approach floor keeps a low flyby near the bison herd from
+	# dragging a companion into the ground or a landmark collider.
+	global_position = _raise_for_clearance(global_position, false)
 
 ## Combined push away from the player and every flockmate inside `min_separation`.
 func _separation_push() -> Vector3:
@@ -353,36 +369,24 @@ func _companions() -> Array[CompanionBird]:
 			list.append(other)
 	return list
 
-## Perched behavior: land on the nearest open ground/perch spot around the
-## player, or lazily circle overhead in a wide orbit if no open spot is reachable.
+## Perched behavior: every companion circles cleanly overhead at a safe
+## altitude. It never descends to a grass-level landing or hovers low near the
+## bison herd; taking off returns it to the V-formation.
 func _update_while_perched(delta: float) -> void:
-	if _state == State.CIRCLE:
-		_update_circling(delta)
+	if not _is_player_perched():
+		# The player left the perch: rejoin the V with a quick flap burst.
+		if _state != State.APPROACHING and _state != State.IN_FORMATION:
+			_state = State.APPROACHING
+			_takeoff_flap = 1.0
+		if _state == State.APPROACHING:
+			_update_approaching(delta)
+		else:
+			_update_in_formation(delta)
 		return
 
-	if _state == State.LANDED:
-		# Settled on the ground: hold the folded pose while the player rests within
-		# reach of the spot instead of lifting off again every frame.
-		if _player.global_position.distance_to(global_position) <= LANDED_STAY_RADIUS:
-			return
-		_state = State.DESCEND
-
-	if _state == State.DESCEND:
-		if _player.global_position.distance_to(_landing_target) > LANDED_STAY_RADIUS:
-			_retarget_landing()
-			if _state == State.CIRCLE:
-				_update_circling(delta)
-				return
-	else:
-		var spot := _find_landing_spot()
-		if spot == Vector3.INF:
-			_begin_circle()
-			return
-		_landing_target = spot
-		_landing_heading = _player.global_rotation.y
-		_state = State.DESCEND
-
-	_update_descending(delta)
+	if _state != State.CIRCLE:
+		_begin_circle()
+	_update_circling(delta)
 
 ## Moves the descent target to the best open spot near the player, or switches
 ## to the overhead orbit when none is reachable.
@@ -401,6 +405,8 @@ func _begin_circle() -> void:
 	_update_circling(0.0)
 
 ## Gently descends to the chosen landing spot and folds the wings on arrival.
+## The descent is clearance-checked so it never cuts a corner into terrain or a
+## bison mesh; an unsafe target falls back to the overhead orbit.
 func _update_descending(delta: float) -> void:
 	var to_target := _landing_target - global_position
 	var horizontal_distance := Vector2(to_target.x, to_target.z).length()
@@ -412,6 +418,11 @@ func _update_descending(delta: float) -> void:
 	global_position.y = move_toward(global_position.y, _landing_target.y, DESCENT_SPEED * delta)
 	rotation.y = lerp_angle(rotation.y, _landing_heading, 1.0 - exp(-6.0 * delta))
 
+	var lifted := _raise_for_clearance(global_position, true)
+	if lifted.distance_to(global_position) > 0.5:
+		# The straight-line path is blocked; climb/redirect rather than land.
+		global_position = lifted
+		return
 	if global_position.distance_to(_landing_target) <= LANDING_SETTLE_RADIUS:
 		_landed_on_spot()
 
@@ -455,6 +466,8 @@ func _find_landing_spot() -> Vector3:
 		var spot := perch.global_position + Vector3.UP * (COMPANION_BODY_RADIUS + 0.03)
 		if _is_spot_claimed(spot, claims):
 			continue
+		if not _spot_has_clearance(spot):
+			continue
 		var score := _spot_score(spot, origin, drop, fan)
 		if score < best_score:
 			best = spot
@@ -477,6 +490,8 @@ func _find_landing_spot() -> Vector3:
 				continue
 			var spot := ground_point + Vector3.UP * (COMPANION_BODY_RADIUS + 0.03)
 			if not _is_spot_open(spot) or _is_spot_claimed(spot, claims):
+				continue
+			if not _spot_has_clearance(spot):
 				continue
 			var score := _spot_score(spot, origin, drop, fan)
 			if score < best_score:
@@ -541,13 +556,86 @@ func _is_spot_open(spot: Vector3) -> bool:
 	)
 	return _player.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
+## True when a candidate spot has at least MIN_COMPANION_CLEARANCE above the
+## ground/obstacles and open sky above it. This is the floor the old landing
+## logic missed: a grass-level spot could pass a simple distance check and drop
+## a companion into the ground or a bison mesh.
+func _spot_has_clearance(spot: Vector3) -> bool:
+	if _player == null:
+		return false
+	var ground := _raycast_ground(spot)
+	if ground.is_empty():
+		return false
+	if spot.y - float(ground.position.y) < MIN_COMPANION_CLEARANCE:
+		return false
+	var up := PhysicsRayQueryParameters3D.create(
+		spot + Vector3.UP * 0.2,
+		spot + Vector3.UP * 8.0,
+		COMPANION_COLLISION_MASK,
+		[self, _player]
+	)
+	if not _player.get_world_3d().direct_space_state.intersect_ray(up).is_empty():
+		return false
+	return true
+
+## Lifts `position` above terrain/roofs and bison meshes so a companion never
+## sits on or inside a surface. Used by the perch orbit and by pursuit/descent.
+func _raise_for_clearance(position: Vector3, avoid_bison: bool) -> Vector3:
+	var result := position
+	if _player == null:
+		return result
+	var space := _player.get_world_3d().direct_space_state
+	var origin := result + Vector3.UP * 32.0
+	var end := result - Vector3.UP * 64.0
+	var query := PhysicsRayQueryParameters3D.create(origin, end, COMPANION_COLLISION_MASK, [self, _player])
+	var hit := space.intersect_ray(query)
+	if not hit.is_empty():
+		var surface: Vector3 = hit.position
+		# Either a ground/roof below us or an overhang above us: clear it by the
+		# same floor so the companion never clips the mesh.
+		result.y = maxf(result.y, surface.y + MIN_COMPANION_CLEARANCE)
+	if avoid_bison:
+		for bison in _bison_nodes():
+			var bison_pos := bison.global_position
+			var flat := Vector2(result.x - bison_pos.x, result.z - bison_pos.z)
+			var distance := flat.length()
+			if distance < BISON_AVOID_RADIUS:
+				if distance > 0.001:
+					var push := (1.0 - distance / BISON_AVOID_RADIUS) * 1.5
+					result.x += flat.x / distance * push
+					result.z += flat.y / distance * push
+				result.y = maxf(result.y, bison_pos.y + BISON_CLEARANCE_HEIGHT)
+	return result
+
+## Bison are visual-only (no physics), so cache their nodes once a second and
+## use a name fallback for the Wood Buffalo herds.
+func _bison_nodes() -> Array[Node3D]:
+	_bison_cache_timer -= get_process_delta_time()
+	if _bison_cache_timer > 0.0 and not _bison_cache.is_empty():
+		return _bison_cache
+	_bison_cache_timer = 1.0
+	_bison_cache.clear()
+	for node in get_tree().get_nodes_in_group("wood_bison"):
+		if node is Node3D:
+			_bison_cache.append(node)
+	if _bison_cache.is_empty():
+		for node in get_tree().root.find_children("WoodBison_*", "Node3D", true, false):
+			if node != self and node != _player:
+				_bison_cache.append(node)
+	return _bison_cache
+
 ## Circles wide and slow overhead with gentle flapping until the player takes off.
 func _update_circling(delta: float) -> void:
 	_orbit_phase += delta * ORBIT_SPEED
 	var centre := _player.global_position + Vector3.UP * ORBIT_HEIGHT
 	var offset := Vector3(cos(_orbit_phase) * ORBIT_RADIUS, 0.0, sin(_orbit_phase) * ORBIT_RADIUS)
-	var target := centre + offset
-	global_position = global_position.lerp(target, 1.0 - exp(-ORBIT_EASE * delta))
+	var target := _raise_for_clearance(centre + offset, true)
+	var weight := 1.0 - exp(-ORBIT_EASE * delta)
+	# Rise quickly when entering the orbit from a low perch/landing so the old
+	# grass-level hover does not linger.
+	if absf(target.y - global_position.y) > 2.0:
+		weight = maxf(weight, 1.0 - exp(-4.5 * delta))
+	global_position = global_position.lerp(target, weight)
 
 	# Fly along the tangent so the orbit reads as a lazy circle rather than a hover.
 	var tangent := Vector3(-sin(_orbit_phase), 0.0, cos(_orbit_phase))

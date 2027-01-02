@@ -34,8 +34,8 @@ const FLAP_RATE := 34.0
 ## tips drop. The wing pivots sit at the body centre, so the fold needs the
 ## combined yaw+roll rather than a single pitch.
 @export_group("Perch")
-@export var folded_wing_sweep: float = 0.55
-@export var folded_wing_drop: float = 0.25
+@export var folded_wing_sweep: float = 1.1
+@export var folded_wing_drop: float = 0.28
 ## Subtle breathing bob height (world units) applied to the body while perched.
 @export var perch_bob_height: float = 0.03
 ## Speed of the perched breathing bob, in radians/sec.
