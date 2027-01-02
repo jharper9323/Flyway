@@ -1481,24 +1481,25 @@ func _place_bison_herds() -> void:
 
 ## Places three lone companion birds at quiet corners of the park for the Lost
 ## Flock bonus: the Salt Plains edge, the Karst Sinkhole rim and the Beaver Dam
-## marsh. Each recruits into a trailing V-formation when the player approaches.
-## Formation slots live on CompanionBird (widened/staggered so wingtips clear).
+## marsh. Each joins the trailing V-formation only after the player has taken off
+## and flown within its join radius. Every bird owns a distinct deterministic
+## slot index, so no two companions compete for one formation offset.
 func _place_companion_birds() -> void:
 	var specs := [
 		{
 			"companion_id": "FlockSaltPlains",
 			"position": Vector2(salt_plains_position.x - 10.0, salt_plains_position.y + 10.0),
-			"slot": CompanionBird.LEFT_BACK_SLOT,
+			"slot_index": 0,
 		},
 		{
 			"companion_id": "FlockKarstSinkhole",
 			"position": Vector2(karst_position.x + 8.0, karst_position.y - 12.0),
-			"slot": CompanionBird.RIGHT_BACK_SLOT,
+			"slot_index": 1,
 		},
 		{
 			"companion_id": "FlockBeaverDam",
 			"position": Vector2(beaver_dam_position.x - 16.0, beaver_dam_position.y + 8.0),
-			"slot": CompanionBird.REAR_WING_SLOT,
+			"slot_index": 2,
 		},
 	]
 	for spec in specs:
@@ -1510,7 +1511,7 @@ func _place_companion_birds() -> void:
 		if companion == null:
 			continue
 		companion.companion_id = spec["companion_id"]
-		companion.slot = spec["slot"]
+		companion.slot_index = spec["slot_index"]
 		var height := _height_at(spec["position"].x, spec["position"].y)
 		companion.position = Vector3(spec["position"].x, height + 0.15, spec["position"].y)
 		add_child(companion)

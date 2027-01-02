@@ -1294,17 +1294,17 @@ func _place_companion_birds() -> void:
 		{
 			"companion_id": "PlatteSandbarCrane1",
 			"position": _sandbar_spots[-1] if not _sandbar_spots.is_empty() else Vector2(40.0, 60.0),
-			"slot": CompanionBird.LEFT_BACK_SLOT,
+			"slot_index": 3,
 		},
 		{
 			"companion_id": "PlatteCornfieldCrane1",
 			"position": _cornfield_patch_at(1.0),
-			"slot": CompanionBird.RIGHT_BACK_SLOT,
+			"slot_index": 4,
 		},
 		{
 			"companion_id": "PlatteBackwaterCrane1",
 			"position": Vector2(70.0, 90.0),
-			"slot": CompanionBird.REAR_WING_SLOT,
+			"slot_index": 5,
 		},
 	]
 	for spec in specs:
@@ -1312,7 +1312,7 @@ func _place_companion_birds() -> void:
 		if companion == null:
 			continue
 		companion.companion_id = spec["companion_id"]
-		companion.slot = spec["slot"]
+		companion.slot_index = spec["slot_index"]
 		var pos: Vector2 = spec["position"]
 		var height := _height_at(pos.x, pos.y)
 		companion.position = Vector3(pos.x, height + 0.15, pos.y)
@@ -1344,6 +1344,7 @@ func _spawn_companions() -> void:
 			continue
 		var slot: Vector3 = slots[index % slots.size()]
 		companion.companion_id = "PlatteFlock%d" % (index + 1)
+		companion.slot_index = index
 		companion.slot = slot
 		companion.starts_in_flock = true
 		companion.position = origin + basis * slot

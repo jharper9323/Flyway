@@ -2,34 +2,76 @@ class_name CompanionBird
 extends Node3D
 
 ## One of three lone companion birds the player can recruit into a trailing flock.
-## Each companion rests at a quiet corner of Wood Buffalo until the player
-## approaches or perches nearby, then hops into the air and falls into a
-## V-formation slot behind the player. Reuses the Whooping Crane model at
-## ~0.85x so no new .glb is needed.
+## A companion idles near its roost in the AMBIENT_ROAM (IDLE_NEAR_ROOST) state and
+## only sweeps into the flock once the player has been airborne past
+## `join_grace_time` and is inside `join_trigger_radius` (or an explicit
+## `request_join()` call arrives).
+## It then eases through APPROACHING into its own deterministic IN_FORMATION slot
+## with damped velocity, so it never snaps in or overlaps a flockmate. When the
+## player perches it drops onto a nearby open spot, or circles overhead when no
+## safe landing spot is reachable. Reuses the Whooping Crane model at ~0.85x.
 
 const MODEL_PATH: String = "res://assets/models/whooping_crane.glb"
 const SPECIES_PATH: String = "res://data/birds/whooping_crane.tres"
 ## Scale relative to the full-size Whooping Crane (~0.85x companions).
 const COMPANION_SCALE: float = 0.85
-## How close the player must come (or perch) to recruit the companion.
-@export var recruit_radius: float = 4.0
-## Unique id used so recruiting the same companion twice does not double-count.
-@export var companion_id: String = ""
-## Starts already flying in the player's formation. Stopover scenes that hand the
-## run over use this to bring the existing GameState.flock_count companions along
-## without re-recruiting them.
-@export var starts_in_flock: bool = false
-## V-formation slots, relative to the player's basis (+Z behind, +Y up).
-## Widened and staggered so wingtips clear the player bird and each other:
-## the side slots are farther out and back, while the rear wing sits higher
-## and further aft.
+
+## Flight lifecycle. The perched states (DESCEND/LANDED/CIRCLE) are entered only
+## after the player lands and return to APPROACHING when the player takes off.
+enum State {
+	AMBIENT_ROAM,  ## Resting at its roost; never attaches while the player is grounded.
+	APPROACHING,   ## Recruited: sweeping in from the roost toward its slot.
+	IN_FORMATION,  ## Holding its deterministic V-formation slot.
+	DESCEND,       ## Player perched: easing down to a landing spot nearby.
+	LANDED,        ## Folded beside the perched player.
+	CIRCLE,        ## Player perched with no landing spot: lazy orbit overhead.
+}
+
+## V-formation slot offsets in `slot_spacing` units (+Z behind, +Y up). Slots
+## alternate left/right; the centre and far slots sit higher and further aft so
+## wingtips clear the bird ahead, then the pair doubles back behind the first.
+const SLOT_LAYOUT: Array[Vector3] = [
+	Vector3(-1.0, 0.20, 1.80),
+	Vector3(1.0, 0.20, 1.80),
+	Vector3(0.0, 0.43, 2.47),
+	Vector3(-1.9, 0.20, 3.30),
+	Vector3(1.9, 0.20, 3.30),
+	Vector3(0.0, 0.62, 4.10),
+]
+## Legacy named slots, used only when `slot_index` is negative (older scenes).
 const LEFT_BACK_SLOT: Vector3 = Vector3(-3.0, 0.6, 5.4)
 const RIGHT_BACK_SLOT: Vector3 = Vector3(3.0, 0.6, 5.4)
 const REAR_WING_SLOT: Vector3 = Vector3(0.0, 1.3, 7.4)
-## Formation slot flown once recruited, relative to the player's basis (+Z is behind).
+
+@export_group("Recruitment")
+## Seconds the player must stay airborne after leaving a perch before a
+## companion will consider joining. Keeps the flock from attaching while the
+## player is still perched on the nesting mound at scene spawn.
+@export var join_grace_time: float = 2.0
+## How close the airborne player must come before a nearby companion joins.
+@export var join_trigger_radius: float = 12.0
+## Unique id used so recruiting the same companion twice does not double-count.
+@export var companion_id: String = ""
+## Set by stopover spawners that already carry the recruited flock along: skips
+## the proximity/grace gate and starts directly in formation.
+@export var starts_in_flock: bool = false
+
+@export_group("Formation")
+## Deterministic slot index (0..5). Spawners assign unique indices so no two
+## companions compete for the same offset. Negative uses the custom `slot`.
+@export var slot_index: int = -1
+## Custom formation slot used only when `slot_index` is negative.
 @export var slot: Vector3 = LEFT_BACK_SLOT
-## How quickly the companion eases toward its formation slot.
+## Distance between adjacent formation slots, in metres.
+@export var slot_spacing: float = 3.0
+## Minimum gap kept between companions, and between a companion and the player.
+@export var min_separation: float = 1.8
+## How quickly a companion eases toward its formation slot (1/s).
 @export var follow_speed: float = 7.0
+## Speed cap while sweeping in from its roost, in metres/sec.
+@export var approach_speed: float = 22.0
+## How close to its slot (metres) counts as arrived in formation.
+@export var formation_arrive_radius: float = 1.2
 ## Cruise flap beats per second while following, scaled by airspeed.
 @export var cruise_flap_hz: float = 1.8
 
@@ -69,10 +111,16 @@ const FOLD_WING_RESPONSE: float = 6.0
 ## a floor a companion freezes mid-beat with its wings held open.
 const MIN_FLAP_HZ: float = 0.9
 const COMPANION_BODY_RADIUS: float = 0.5
+## How strongly companions push apart when closer than `min_separation` (1/s).
+const SEPARATION_GAIN: float = 9.0
+## Heading easing rates while flying, per second.
+const HEADING_RESPONSE: float = 6.0
+const APPROACH_HEADING_RESPONSE: float = 3.0
 ## Mirrors FlightState.PERCHED in flight_controller.gd (FLYING=0,
 ## APPROACHING_PERCH=1, PERCHED=2).
-const PLAYER_PERCED_STATE: int = 2
+const PLAYER_PERCHED_STATE: int = 2
 
+var _state: State = State.AMBIENT_ROAM
 var _player: Node3D = null
 var _proximity: Area3D = null
 var _model: Node3D = null
@@ -81,19 +129,21 @@ var _collision_shape: CollisionShape3D = null
 var _rest_position: Vector3 = Vector3.ZERO
 var _rest_yaw: float = 0.0
 var _joined: bool = false
-## Hop/takeoff arc after recruitment.
-var _hop_velocity: float = 0.0
-var _hop_timer: float = 0.0
+## Damped world velocity used to sweep into the slot instead of lerping position.
+var _velocity: Vector3 = Vector3.ZERO
+## Continuous seconds the player has been airborne; resets whenever it perches.
+var _player_airborne_time: float = 0.0
+## True while the player's body is inside the recruit Area3D.
+var _player_near: bool = false
+## Set by request_join() so an explicit flock call can arm recruitment.
+var _join_requested: bool = false
 ## Wing beat phase.
 var _flap_phase: float = 0.0
 ## Slow orbit while the player is perched.
 var _orbit_phase: float = 0.0
-## Where the companion is in its perched lifecycle.
-enum Phase { FOLLOW, DESCEND, LANDED, CIRCLE }
-var _phase: Phase = Phase.FOLLOW
 var _landing_target: Vector3 = Vector3.ZERO
 var _landing_heading: float = 0.0
-## Quick flap burst for the moment the player takes off again.
+## Quick flap burst for the moment the companion or the player takes off.
 var _takeoff_flap: float = 0.0
 ## Gentle idle bob while resting.
 var _idle_phase: float = 0.0
@@ -111,15 +161,20 @@ func _ready() -> void:
 	_proximity = get_node_or_null("Proximity") as Area3D
 	if _proximity != null:
 		_proximity.body_entered.connect(_on_proximity_body_entered)
+		_proximity.body_exited.connect(_on_proximity_body_exited)
 		_collision_shape = get_node_or_null("Proximity/Shape") as CollisionShape3D
 		if _collision_shape != null and _collision_shape.shape is SphereShape3D:
-			_collision_shape.shape.radius = recruit_radius
+			# Duplicate so per-companion tuning never mutates the shared scene shape.
+			var sphere := _collision_shape.shape.duplicate() as SphereShape3D
+			sphere.radius = join_trigger_radius
+			_collision_shape.shape = sphere
 	_collect_wings(_model if _model != null else self)
 	if starts_in_flock:
-		# Already counted in GameState.flock_count: join the formation directly so
-		# the arrival scene does not re-recruit (or double count) the flock.
+		# The arrival scene already counted this bird in GameState.flock_count,
+		# so it starts settled in formation instead of re-recruiting.
 		_joined = true
-		_phase = Phase.FOLLOW
+		_state = State.IN_FORMATION
+		_player_airborne_time = join_grace_time
 
 func _process(delta: float) -> void:
 	_idle_phase += delta * 2.0
@@ -128,27 +183,101 @@ func _process(delta: float) -> void:
 		if _player == null:
 			return
 
+	_track_player_flight(delta)
+
 	if not _joined:
-		_update_resting(delta)
-		# Resting companions (on the ground, in the sinkhole bowl or on a rim)
-		# hold the same folded pose as a landed bird instead of sitting with
-		# their wings out in the flight pose.
-		_apply_visuals(delta)
-		return
+		if _can_join():
+			_begin_approach()
+		else:
+			# Resting companions (on the ground, in the sinkhole bowl or on a rim)
+			# hold the folded pose instead of sitting with their wings out.
+			_update_ambient_roam(delta)
+			_apply_visuals(delta)
+			return
 
 	if _is_player_perched():
 		_update_while_perched(delta)
 	else:
-		if _phase != Phase.FOLLOW:
+		if _state != State.APPROACHING and _state != State.IN_FORMATION:
 			# The player is airborne again: rejoin the V-formation with a quick
 			# flap burst instead of dropping out of the sky.
-			_phase = Phase.FOLLOW
+			_state = State.APPROACHING
 			_takeoff_flap = 1.0
-		_update_following(delta)
+		if _state == State.APPROACHING:
+			_update_approaching(delta)
+		else:
+			_update_in_formation(delta)
 	_apply_visuals(delta)
 
-func _update_resting(_delta: float) -> void:
-	# Idle bob on the ground until recruited.
+## Public flock call: arms recruitment for the next frame. The airborne grace and
+## proximity rules still apply, so a perched or grounded player cannot pull a bird in.
+func request_join() -> void:
+	_join_requested = true
+
+## Seconds the player has stayed airborne since it last left a perch.
+func get_airborne_time() -> float:
+	return _player_airborne_time
+
+## True once the player has been airborne long enough to recruit companions.
+func is_player_ready_to_recruit() -> bool:
+	return _player_airborne_time >= join_grace_time
+
+## The V-formation slot offset this companion owns, relative to the player basis.
+func get_formation_offset() -> Vector3:
+	return _formation_offset()
+
+## Computes a canonical formation slot from its index and spacing. Kept static so
+## spawners and tests can query the same layout the companion flies.
+static func formation_slot(index: int, spacing: float) -> Vector3:
+	return SLOT_LAYOUT[posmod(index, SLOT_LAYOUT.size())] * spacing
+
+func _formation_offset() -> Vector3:
+	if slot_index >= 0:
+		return formation_slot(slot_index, slot_spacing)
+	return slot
+
+func _formation_target() -> Vector3:
+	return _player.global_position + _player.global_transform.basis * _formation_offset()
+
+## Counts airborne time and resets it the moment the player settles on a perch, so
+## companions cannot join while the player is still spawning on the nesting mound.
+func _track_player_flight(delta: float) -> void:
+	if _is_player_perched():
+		_player_airborne_time = 0.0
+		return
+	_player_airborne_time += delta
+
+## Recruitment requires both a finished takeoff (grace) and proximity or an
+## explicit flock call, so the flock never attaches at spawn on the nest.
+func _can_join() -> bool:
+	if _player_airborne_time < join_grace_time:
+		return false
+	return _join_requested or _player_near or _player_within_join_radius()
+
+func _player_within_join_radius() -> bool:
+	if _player == null:
+		return false
+	return _player.global_position.distance_to(global_position) <= join_trigger_radius
+
+## Recruits this companion: hop into the air, then sweep into formation.
+func _begin_approach() -> void:
+	if _joined:
+		return
+	_joined = true
+	_join_requested = false
+	_state = State.APPROACHING
+	_velocity = Vector3.UP * 3.0
+	_takeoff_flap = 1.0
+	_flap_phase = 0.0
+	var gs := _find_game_state()
+	var id: String = companion_id if not companion_id.is_empty() else String(name)
+	var count := 0
+	if gs != null and gs.has_method("join_flock"):
+		count = gs.join_flock(id)
+	print("CompanionBird %s joined the flock (%d / 6)" % [id, count])
+
+## Ambient pose on the roost: a slow idle bob until recruited.
+func _update_ambient_roam(_delta: float) -> void:
 	var bob := sin(_idle_phase) * 0.04
 	global_position = Vector3(_rest_position.x, _rest_position.y + bob, _rest_position.z)
 	rotation.y = _rest_yaw + sin(_idle_phase * 0.5) * 0.08
@@ -156,59 +285,92 @@ func _update_resting(_delta: float) -> void:
 		_model.position = Vector3.ZERO
 		_model.rotation = Vector3.ZERO
 
-## Recruits this companion: hop into the air, then fall into formation.
-func _join_flock() -> void:
-	if _joined:
-		return
-	_joined = true
-	var gs := _find_game_state()
-	var id: String = companion_id if not companion_id.is_empty() else String(name)
-	var count := 0
-	if gs != null and gs.has_method("join_flock"):
-		count = gs.join_flock(id)
-	# Quick hop/takeoff into the air.
-	_hop_velocity = 7.0
-	_hop_timer = 0.7
-	_flap_phase = 0.0
-	print("CompanionBird %s joined the flock (%d / 6)" % [id, count])
+## Sweeps in from the roost toward the slot, then settles into formation.
+func _update_approaching(delta: float) -> void:
+	var target := _formation_target()
+	_pursue(target, delta, approach_speed)
+	var heading := _player_heading()
+	if _velocity.length() > 1.0:
+		heading = _yaw_to_direction(_velocity)
+	_turn_toward(heading, delta, APPROACH_HEADING_RESPONSE)
+	if global_position.distance_to(target) <= formation_arrive_radius:
+		_state = State.IN_FORMATION
 
-func _update_following(delta: float) -> void:
-	# Finish the takeoff arc before settling into the formation slot.
-	if _hop_timer > 0.0:
-		_hop_timer = maxf(_hop_timer - delta, 0.0)
-		var t := 1.0 - _hop_timer / 0.7
-		global_position.y = _rest_position.y + sin(t * PI) * 2.5
-		if _hop_timer <= 0.0:
-			global_position.y = _rest_position.y
-		return
+## Holds the slot behind the player, facing the player's heading.
+func _update_in_formation(delta: float) -> void:
+	_pursue(_formation_target(), delta, approach_speed)
+	_turn_toward(_player_heading(), delta, HEADING_RESPONSE)
 
-	var target := _player.global_position + _player.global_transform.basis * slot
-	global_position = global_position.lerp(target, 1.0 - exp(-follow_speed * delta))
+## Damped pursuit: inherit the player's velocity, pull toward the slot, push away
+## from any flockmate that is closer than `min_separation`, then ease the actual
+## velocity toward that target so entries and exits sweep instead of snapping.
+func _pursue(target: Vector3, delta: float, max_speed: float) -> void:
+	var desired := _player_velocity() + (target - global_position) * follow_speed + _separation_push()
+	if desired.length() > max_speed:
+		desired = desired.normalized() * max_speed
+	_velocity = _velocity.lerp(desired, 1.0 - exp(-follow_speed * delta))
+	global_position += _velocity * delta
 
-	# Fly in the same heading as the player.
-	var target_yaw := _player.rotation.y
-	rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-6.0 * delta))
-	if _model != null:
-		_model.rotation = Vector3.ZERO
+## Combined push away from the player and every flockmate inside `min_separation`.
+func _separation_push() -> Vector3:
+	var push := Vector3.ZERO
+	if _player != null:
+		push += _separation_from(_player.global_position)
+	for other in _companions():
+		if other == self:
+			continue
+		push += _separation_from(other.global_position)
+	return push * SEPARATION_GAIN
+
+func _separation_from(point: Vector3) -> Vector3:
+	var offset := global_position - point
+	var distance := offset.length()
+	if distance <= 0.001 or distance >= min_separation:
+		return Vector3.ZERO
+	return offset / distance * (min_separation - distance)
+
+func _turn_toward(target_yaw: float, delta: float, response: float) -> void:
+	rotation.y = lerp_angle(rotation.y, target_yaw, 1.0 - exp(-response * delta))
+
+func _player_heading() -> float:
+	return _player.global_rotation.y if _player != null else rotation.y
+
+## Copies the player's public CharacterBody3D velocity so the flock keeps pace.
+func _player_velocity() -> Vector3:
+	if _player == null:
+		return Vector3.ZERO
+	var value: Variant = _player.get("velocity")
+	return value if value is Vector3 else Vector3.ZERO
+
+func _companions() -> Array[CompanionBird]:
+	var list: Array[CompanionBird] = []
+	var parent := get_parent()
+	if parent == null:
+		return list
+	for child in parent.get_children():
+		var other := child as CompanionBird
+		if other != null:
+			list.append(other)
+	return list
 
 ## Perched behavior: land on the nearest open ground/perch spot around the
 ## player, or lazily circle overhead in a wide orbit if no open spot is reachable.
 func _update_while_perched(delta: float) -> void:
-	if _phase == Phase.CIRCLE:
+	if _state == State.CIRCLE:
 		_update_circling(delta)
 		return
 
-	if _phase == Phase.LANDED:
+	if _state == State.LANDED:
 		# Settled on the ground: hold the folded pose while the player rests within
 		# reach of the spot instead of lifting off again every frame.
 		if _player.global_position.distance_to(global_position) <= LANDED_STAY_RADIUS:
 			return
-		_phase = Phase.DESCEND
+		_state = State.DESCEND
 
-	if _phase == Phase.DESCEND:
+	if _state == State.DESCEND:
 		if _player.global_position.distance_to(_landing_target) > LANDED_STAY_RADIUS:
 			_retarget_landing()
-			if _phase == Phase.CIRCLE:
+			if _state == State.CIRCLE:
 				_update_circling(delta)
 				return
 	else:
@@ -217,8 +379,8 @@ func _update_while_perched(delta: float) -> void:
 			_begin_circle()
 			return
 		_landing_target = spot
-		_landing_heading = _player.rotation.y
-		_phase = Phase.DESCEND
+		_landing_heading = _player.global_rotation.y
+		_state = State.DESCEND
 
 	_update_descending(delta)
 
@@ -230,10 +392,10 @@ func _retarget_landing() -> void:
 		_begin_circle()
 		return
 	_landing_target = spot
-	_landing_heading = _player.rotation.y
+	_landing_heading = _player.global_rotation.y
 
 func _begin_circle() -> void:
-	_phase = Phase.CIRCLE
+	_state = State.CIRCLE
 	var offset := global_position - (_player.global_position + Vector3.UP * ORBIT_HEIGHT)
 	_orbit_phase = atan2(offset.z, offset.x)
 	_update_circling(0.0)
@@ -256,7 +418,7 @@ func _update_descending(delta: float) -> void:
 func _landed_on_spot() -> void:
 	global_position = _landing_target
 	rotation.y = _landing_heading
-	_phase = Phase.LANDED
+	_state = State.LANDED
 	_flap_phase = 0.0
 	_takeoff_flap = 0.0
 
@@ -268,7 +430,7 @@ func _is_player_perched() -> bool:
 		return bool(_player.is_perched())
 	# FlightState.PERCHED == 2 in flight_controller.gd.
 	var value: Variant = _player.get("state")
-	return value is int and int(value) == PLAYER_PERCED_STATE
+	return value is int and int(value) == PLAYER_PERCHED_STATE
 
 ## Finds the nearest open perch point or ground sample around the player.
 ## Returns Vector3.INF when nothing suitable is reachable.
@@ -338,15 +500,10 @@ func _fan_bearing() -> float:
 	var centre := atan2(rear.z, rear.x)
 	var index := 0
 	var count := 0
-	var parent := get_parent()
-	if parent != null:
-		for sibling in parent.get_children():
-			var other := sibling as CompanionBird
-			if other == null:
-				continue
-			if other == self:
-				index = count
-			count += 1
+	for other in _companions():
+		if other == self:
+			index = count
+		count += 1
 	if count <= 1:
 		return centre
 	var t := float(index) / float(count - 1)
@@ -356,14 +513,10 @@ func _fan_bearing() -> float:
 ## drops onto a flockmate.
 func _grounded_claims() -> Array[Vector3]:
 	var claims: Array[Vector3] = []
-	var parent := get_parent()
-	if parent == null:
-		return claims
-	for sibling in parent.get_children():
-		var other := sibling as CompanionBird
-		if other == null or other == self or not other._joined:
+	for other in _companions():
+		if other == self or not other._joined:
 			continue
-		if other._phase == Phase.DESCEND or other._phase == Phase.LANDED:
+		if other._state == State.DESCEND or other._state == State.LANDED:
 			claims.append(other._landing_target)
 	return claims
 
@@ -407,21 +560,16 @@ func _yaw_to_direction(direction: Vector3) -> float:
 	return atan2(-direction.x, -direction.z)
 
 func _apply_visuals(delta: float) -> void:
-	var airspeed := 0.0
-	if _player != null:
-		# The controller keeps its airspeed private; fall back to 0 while it is absent.
-		var current: Variant = _player.get("_airspeed")
-		if current is float:
-			airspeed = current
+	var airspeed := _player_velocity().length()
 	var cruise := 15.0  # Matches the Whooping Crane cruise speed.
 	var speed_fraction := clampf(airspeed / cruise, 0.0, 2.0)
 
 	var resting := not _joined
 	# Unrecruited birds are perched/resting on the ground or a rim, so they
 	# hold the folded pose too; recruited birds fold when they land.
-	var landing := _phase == Phase.LANDED or resting
-	var circling := _phase == Phase.CIRCLE
-	var descending := _phase == Phase.DESCEND
+	var landing := _state == State.LANDED or resting
+	var circling := _state == State.CIRCLE
+	var descending := _state == State.DESCEND
 
 	# Perched birds flap gently while circling or descending, then hold folded
 	# wings once landed; following birds beat in time with the player's airspeed,
@@ -442,8 +590,6 @@ func _apply_visuals(delta: float) -> void:
 
 	_flap_phase = fposmod(_flap_phase + TAU * flap_hz * delta, TAU)
 	var angle := sin(_flap_phase) * amplitude
-	if _hop_timer > 0.0:
-		angle += sin(_hop_timer * 24.0) * 0.6
 
 	# Ease the fold closed on landing and open again when rejoining the flock.
 	_fold_blend = lerpf(_fold_blend, 1.0 if landing else 0.0, 1.0 - exp(-FOLD_WING_RESPONSE * delta))
@@ -472,12 +618,15 @@ func _apply_visuals(delta: float) -> void:
 		else:
 			_model.position = Vector3(0.0, sin(_idle_phase * 3.0) * 0.05, 0.0)
 
+## Records proximity only; the join decision runs in _process so the takeoff
+## grace and airborne state are always respected.
 func _on_proximity_body_entered(body: Node3D) -> void:
-	if _joined:
-		return
-	if not _is_bird(body):
-		return
-	_join_flock()
+	if _is_bird(body):
+		_player_near = true
+
+func _on_proximity_body_exited(body: Node3D) -> void:
+	if _is_bird(body):
+		_player_near = false
 
 ## True for the player CharacterBody3D (exposes stamina).
 func _is_bird(body: Node) -> bool:
