@@ -149,7 +149,7 @@ enum FlightState { FLYING, APPROACHING_PERCH, PERCHED }
 ## Upward impulse for the opening hop when taking off from a perch or the nest.
 @export var takeoff_impulse: float = 9.0
 ## Seconds the takeoff transition eases forward speed from 0 up to cruise speed.
-@export var takeoff_duration: float = 0.45
+@export var takeoff_ramp_duration: float = 1.0
 ## Seconds the deeper, slower opening power flaps play for after leaving a perch.
 @export var takeoff_wing_beat_time: float = 0.8
 ## Duration of the smooth swoop-to-perch ease-out transition, in seconds.
@@ -187,6 +187,10 @@ const CAMERA_TERRAIN_PROBE_HEIGHT: float = 128.0
 @export var camera_flock_distance_per_bird: float = 2.2
 ## Extra camera height (m) added per joined companion bird.
 @export var camera_flock_height_per_bird: float = 0.7
+## Base camera FOV, in degrees.
+@export var camera_fov_base: float = 70.0
+## Extra FOV degrees added as glide speed builds toward max_speed.
+@export var camera_fov_speed_gain: float = 4.0
 
 var stamina: float = 100.0
 
@@ -243,6 +247,7 @@ var _camera_target: Vector3 = Vector3.ZERO
 var _flock_count: int = 0
 var _flock_spring_length: float = 3.0
 var _flock_height: float = 0.0
+var _camera_fov: float = 70.0
 ## Ground probe results while perched.
 var _ground_normal: Vector3 = Vector3.UP
 var _ground_point: Vector3 = Vector3.ZERO
@@ -287,7 +292,7 @@ func _ready() -> void:
 	# cannot end up inside a mesh; the ground clamp below covers the target and
 	# the arm end when the arm ray starts inside a slope.
 	spring_arm.collision_mask = FULL_COLLISION_MASK
-	spring_arm.margin = 0.15
+	spring_arm.margin = CAMERA_TERRAIN_MARGIN
 	var gs := _find_game_state()
 	if gs != null and gs.has_signal("active_species_changed"):
 		gs.active_species_changed.connect(_on_active_species_changed)
@@ -397,8 +402,9 @@ func _handle_airspeed(delta: float) -> void:
 	if _takeoff_time > 0.0:
 		# Leaving a perch: ease forward speed up from a standstill instead of
 		# snapping straight to cruise, so the takeoff reads as a real launch.
-		var progress := 1.0 - _takeoff_time / maxf(takeoff_duration, 0.001)
-		var eased := progress * progress * (3.0 - 2.0 * progress)
+		var progress := 1.0 - _takeoff_time / maxf(takeoff_ramp_duration, 0.001)
+		# Ease-out cubic: launch snappy, settle gently into cruise.
+		var eased := 1.0 - pow(1.0 - progress, 3.0)
 		_airspeed = cruise_speed * eased
 	else:
 		# Airspeed cruises on its own. A dive trades altitude for speed and a climb
@@ -550,7 +556,7 @@ func _try_takeoff() -> void:
 ## slower opening power flaps on BirdModel, and a forward speed ramp that eases
 ## from 0 up to cruise before normal flight takes over.
 func _begin_takeoff() -> void:
-	_takeoff_time = maxf(takeoff_duration, 0.01)
+	_takeoff_time = maxf(takeoff_ramp_duration, 0.01)
 	_airspeed = 0.0
 	_flap_timer = 0.0
 	_climb_effort = 0.0
@@ -558,7 +564,7 @@ func _begin_takeoff() -> void:
 	velocity = Vector3.ZERO
 	velocity.y = takeoff_impulse
 	# Hold off auto-landing until the ramp has carried the bird clear of the perch.
-	_land_cooldown = maxf(takeoff_duration, takeoff_wing_beat_time) + 0.1
+	_land_cooldown = maxf(takeoff_ramp_duration, takeoff_wing_beat_time) + 0.1
 	bird_model.play_takeoff(takeoff_wing_beat_time)
 	flight_audio.play_flap()
 	took_off.emit()
@@ -604,6 +610,13 @@ func _update_camera(delta: float) -> void:
 	spring_arm.spring_length = _flock_spring_length
 	spring_arm.global_position = _camera_target
 	spring_arm.global_rotation = Vector3(0.0, _camera_yaw, 0.0)
+	# Smoothly widen FOV as glide speed builds.
+	var speed_ratio := clampf(_airspeed / maxf(max_speed, 0.01), 0.0, 1.0)
+	var target_fov := camera_fov_base + camera_fov_speed_gain * speed_ratio
+	_camera_fov = lerpf(_camera_fov, target_fov, 1.0 - exp(-camera_lag * delta))
+	var camera := spring_arm.get_node_or_null("Camera3D") as Camera3D
+	if camera != null:
+		camera.fov = _camera_fov
 	_apply_camera_ground_clearance()
 
 ## Raises the camera rig until its origin and the camera itself clear the
