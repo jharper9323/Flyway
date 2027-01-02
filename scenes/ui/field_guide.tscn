@@ -1,0 +1,145 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scenes/ui/field_guide.gd" id="1_field_guide"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_field_guide_frame"]
+bg_color = Color(0.97, 0.94, 0.87, 0.99)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.45, 0.34, 0.18, 1)
+corner_radius_top_left = 18
+corner_radius_top_right = 18
+corner_radius_bottom_right = 18
+corner_radius_bottom_left = 18
+shadow_color = Color(0.02, 0.03, 0.04, 0.35)
+shadow_size = 12
+shadow_offset = Vector2(0, 8)
+
+[node name="FieldGuide" type="CanvasLayer"]
+process_mode = 3
+layer = 100
+script = ExtResource("1_field_guide")
+
+[node name="Menu" type="Control" parent="."]
+visible = false
+mouse_filter = 2
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="Menu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.02, 0.04, 0.06, 0.64)
+
+[node name="Center" type="CenterContainer" parent="Menu"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Frame" type="PanelContainer" parent="Menu/Center"]
+layout_mode = 2
+custom_minimum_size = Vector2(1000, 680)
+theme_override_styles/panel = SubResource("StyleBoxFlat_field_guide_frame")
+mouse_filter = 2
+
+[node name="Margin" type="MarginContainer" parent="Menu/Center/Frame"]
+layout_mode = 2
+theme_override_constants/margin_left = 24
+theme_override_constants/margin_top = 22
+theme_override_constants/margin_right = 24
+theme_override_constants/margin_bottom = 20
+
+[node name="VBox" type="VBoxContainer" parent="Menu/Center/Frame/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HeaderRow" type="HBoxContainer" parent="Menu/Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TitleBlock" type="VBoxContainer" parent="Menu/Center/Frame/Margin/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 1
+
+[node name="Title" type="Label" parent="Menu/Center/Frame/Margin/VBox/HeaderRow/TitleBlock"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.14, 0.16, 0.13, 1)
+theme_override_font_sizes/font_size = 27
+text = "Wood Buffalo Field Guide"
+
+[node name="Subtitle" type="Label" parent="Menu/Center/Frame/Margin/VBox/HeaderRow/TitleBlock"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.42, 0.36, 0.25, 1)
+theme_override_font_sizes/font_size = 14
+text = "Landmarks & wildlife of Wood Buffalo National Park"
+
+[node name="Counter" type="Label" parent="Menu/Center/Frame/Margin/VBox/HeaderRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.24, 0.22, 0.17, 1)
+theme_override_font_sizes/font_size = 16
+text = "Landmarks   0 / 4 Discovered"
+horizontal_alignment = 3
+vertical_alignment = 1
+
+[node name="Rule" type="HSeparator" parent="Menu/Center/Frame/Margin/VBox"]
+layout_mode = 2
+
+[node name="TabsRow" type="HBoxContainer" parent="Menu/Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="LandmarksTab" type="Button" parent="Menu/Center/Frame/Margin/VBox/TabsRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
+text = "Landmarks"
+
+[node name="WildlifeTab" type="Button" parent="Menu/Center/Frame/Margin/VBox/TabsRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(0, 36)
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 15
+text = "Wildlife"
+
+[node name="CardsGrid" type="VBoxContainer" parent="Menu/Center/Frame/Margin/VBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/separation = 16
+
+[node name="FooterRow" type="HBoxContainer" parent="Menu/Center/Frame/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Hint" type="Label" parent="Menu/Center/Frame/Margin/VBox/FooterRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.45, 0.4, 0.31, 1)
+theme_override_font_sizes/font_size = 11
+text = "J / Tab close    Q / E switch tab    Esc closes    Up/Down or W/S move focus"
+vertical_alignment = 1
+
+[node name="CloseButton" type="Button" parent="Menu/Center/Frame/Margin/VBox/FooterRow"]
+layout_mode = 2
+custom_minimum_size = Vector2(84, 32)
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 13
+text = "Close"

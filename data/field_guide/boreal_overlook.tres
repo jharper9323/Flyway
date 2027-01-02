@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"boreal_overlook"
+title = "Boreal Overlook"
+category = "Landmark"
+subtitle = "A ridge above the spruce and tamarack"
+description = "Boreal Overlook sits on a low ridge where the spruce and tamarack give way to a broad, wind-combed meadow. From the lip you can see the river bend, the salt plains and the delta haze layered into one long view. It is a good place to rest your wings and let the park unfold beneath you."
+hint = "Find the open ridge where the boreal forest breaks into a wide view"
+icon = null

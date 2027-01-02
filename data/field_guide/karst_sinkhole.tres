@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"karst_sinkhole"
+title = "Karst Sinkhole"
+category = "Landmark"
+subtitle = "A limestone bowl in the boreal forest"
+description = "Wood Buffalo sits on a karst landscape of gypsum and limestone, where groundwater slowly dissolves the rock into sinkholes and caves. The clearing around this one holds a deep, emerald pool that stays cold and still through the summer. Listen for the drip of the sinkhole and the occasional call of a bird overhead."
+hint = "Look for a dark, sunken bowl ringed by spruce and tamarack"
+icon = null

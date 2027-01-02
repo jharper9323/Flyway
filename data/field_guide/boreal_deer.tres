@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"boreal_deer"
+title = "Boreal Deer"
+category = "Wildlife"
+subtitle = "A quiet grazer in the spruce tamarack"
+description = "Boreal deer are small, slender deer with grey-brown coats that blend into the spruce and tamarack understory. They feed on buds, twigs and fungi in the shade of the forest and often hold still at the treeline before slipping away. A doe with a fawn is a quiet but rewarding sight in the early morning."
+hint = "Watch the treeline edge for a small deer with a grey-brown winter coat"
+icon = null

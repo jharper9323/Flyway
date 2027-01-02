@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"salt_plains"
+title = "Salt Plains"
+category = "Landmark"
+subtitle = "A shimmering natural salt flat"
+description = "The Salt Plains are a broad natural salt flat in Wood Buffalo, where mineral springs push brine up through the muskeg and leave white mineral crusts behind. At sunset the crust turns the whole pan into a sheet of pale mirror, and the horizon flattens until the sky seems to rest on the ground. Keep a respectful distance here: the crust is fragile and the herd paths cross it quietly."
+hint = "Look for pale geometric flats shimmering in the sunlight"
+icon = null

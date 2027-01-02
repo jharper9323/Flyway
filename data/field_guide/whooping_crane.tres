@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"whooping_crane"
+title = "Whooping Crane"
+category = "Wildlife"
+subtitle = "The tall, endangered crane of the park's marshes"
+description = "Whooping cranes are the tallest North American birds, standing about 1.5 metres with a wingspan near 2.4 metres. They forage in shallow water and wet meadows, picking up snails, insects and tubers. A family group moves slowly and deliberately, and the flock's calls carry a long, trumpeting note across the marsh."
+hint = "Watch the open marsh for a tall white bird with a long neck and a red crown"
+icon = null

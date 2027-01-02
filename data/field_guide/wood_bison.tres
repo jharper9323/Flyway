@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"wood_bison"
+title = "Wood Bison"
+category = "Wildlife"
+subtitle = "The heavy-shouldered grazer of the boreal meadow"
+description = "Wood bison are the larger, heavier subspecies of bison, with a bulky shoulder hump and a dark, shaggy coat. They graze on grasses and sedges in the open meadows and at the boreal forest edge. A herd moves as one loose body, and the bulls' low bellows can carry across the flat ground."
+hint = "Look for a dark, massive herd at the edge of the salt plains meadow"
+icon = null
