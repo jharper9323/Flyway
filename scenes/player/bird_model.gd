@@ -282,6 +282,8 @@ func _apply_wings(angle: float) -> void:
 				var phase := _glide_sway_phase + (glide_sway_side_phase if side > 0.0 else 0.0)
 				sway = sin(phase) * glide_sway_angle * glide
 				flex = sin(phase * 0.63 + side * 0.8) * glide_sway_angle * 0.7 * glide
+				# Subtle wingtip flex driven by vertical airspeed (thermal lift vs dive).
+				flex += clampf(_vertical_speed * 0.015, -0.12, 0.12) * glide * side
 			# Wings lie along X, so a beat is a roll about Z, mirrored per side.
 			_wing_nodes[i].rotation = Vector3(rest.x + flex, rest.y, rest.z + side * (angle + sway))
 			continue
