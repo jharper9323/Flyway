@@ -12,6 +12,7 @@ extends Area3D
 
 ## Emitted once the route has been advanced; carries the stopover being flown to.
 signal departed(next_stop_name: String)
+signal departure_triggered()
 
 ## Short name for the gate, e.g. "Platte River Tailwind".
 @export var gate_name: String = "Departure Gate"
@@ -26,6 +27,10 @@ signal departed(next_stop_name: String)
 ## Announce the arrival here instead of leaving it to the next scene.
 @export var announce_arrival: bool = false
 ## Seconds the tailwind corridor carries the bird before the hand-off.
+## Minimum forage required before southward departure.
+@export var min_forage_for_departure: int = 6
+## Minimum flock count required before southward departure.
+@export var min_flock_for_departure: int = 3
 @export var transition_delay: float = 0.9
 
 @export var wind_direction: Vector3 = Vector3(0.0, 0.0, 1.0):

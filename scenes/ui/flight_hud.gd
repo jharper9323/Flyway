@@ -156,6 +156,9 @@ func _ready() -> void:
 		vista.landmark_discovered.connect(_on_landmark_discovered)
 	_apply_postcard_mode(GameState.postcard_mode)
 	_refresh()
+	_update_forage()
+	_update_counter()
+	_update_flock()
 
 func _process(delta: float) -> void:
 	_refresh()
@@ -581,7 +584,7 @@ func _create_cozy_hud() -> void:
 	panel.anchor_right = 0.0
 	panel.anchor_bottom = 1.0
 	panel.offset_left = 20.0
-	panel.offset_top = -244.0
+	panel.offset_top = -200.0
 	panel.offset_right = 372.0
 	panel.offset_bottom = -20.0
 	panel.add_theme_stylebox_override("panel", _make_panel_style(COZY_PANEL_BG, COZY_PANEL_BORDER, 14))
@@ -619,7 +622,7 @@ func _create_cozy_hud() -> void:
 	_stamina_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(_stamina_bar)
 
-	var forage_caption := _add_caption_row(box, "FORAGE", "0 / 0")
+	var forage_caption := _add_caption_row(box, "FORAGE", "0 / %d" % GameState.FORAGE_TOTAL)
 	_forage_value_label = forage_caption
 	_forage_label = _forage_value_label
 	_forage_bar = _make_bar(COZY_SAGE)
