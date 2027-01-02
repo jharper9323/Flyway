@@ -74,10 +74,10 @@ func _process(delta: float) -> void:
 
 func _blend(from: Transform3D, to: Transform3D, weight: float) -> void:
 	var origin := from.origin.lerp(to.origin, weight)
-	var rotation := Basis(from.basis.get_rotation_quaternion().slerp(
+	var basis_rot := Basis(from.basis.get_rotation_quaternion().slerp(
 		to.basis.get_rotation_quaternion(), weight
 	))
-	_camera.global_transform = Transform3D(rotation, origin)
+	_camera.global_transform = Transform3D(basis_rot, origin)
 
 ## A slightly off-axis wide shot, taken from the player's side of the landmark so
 ## the pan reads as looking past the bird rather than cutting across the map.

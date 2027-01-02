@@ -371,8 +371,8 @@ func _apply_head_pose() -> void:
 				_head_nodes[i].transform = _head_rest[i]
 			_head_posed = false
 		return
-	var basis := Basis(Vector3.RIGHT, _idle_nod) * Basis(Vector3.FORWARD, _idle_tilt)
-	var pivot := Transform3D(basis, _head_pivot - basis * _head_pivot)
+	var head_basis := Basis(Vector3.RIGHT, _idle_nod) * Basis(Vector3.FORWARD, _idle_tilt)
+	var pivot := Transform3D(head_basis, _head_pivot - head_basis * _head_pivot)
 	for i in _head_nodes.size():
 		_head_nodes[i].transform = pivot * _head_rest[i]
 	_head_posed = true
@@ -423,8 +423,8 @@ func _show_placeholder(shown: bool) -> void:
 
 func _fit_model(model: Node3D, species: BirdSpecies) -> bool:
 	var euler := species.model_rotation_deg if species != null else Vector3.ZERO
-	var basis := Basis.from_euler(euler * (PI / 180.0))
-	model.transform = Transform3D(basis, Vector3.ZERO)
+	var model_basis := Basis.from_euler(euler * (PI / 180.0))
+	model.transform = Transform3D(model_basis, Vector3.ZERO)
 
 	var bounds := _measure(model)
 	var span := bounds.size.x
@@ -436,8 +436,8 @@ func _fit_model(model: Node3D, species: BirdSpecies) -> bool:
 	if species != null and species.model_world_span > 0.0:
 		target = species.model_world_span
 	var factor := target / span
-	var centre := basis * bounds.get_center()
-	model.transform = Transform3D(basis.scaled(Vector3.ONE * factor), -centre * factor)
+	var centre := model_basis * bounds.get_center()
+	model.transform = Transform3D(model_basis.scaled(Vector3.ONE * factor), -centre * factor)
 	return true
 
 func _measure(model: Node3D) -> AABB:

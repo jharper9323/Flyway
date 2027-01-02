@@ -228,10 +228,10 @@ func _rest_pitch(node: Node3D) -> float:
 	return node.rotation.x if node != null else 0.0
 
 func _pose(bison: Bison) -> Transform3D:
-	var basis := Basis(Vector3.UP, bison.heading).scaled(Vector3.ONE * bison.scale)
+	var bison_basis := Basis(Vector3.UP, bison.heading).scaled(Vector3.ONE * bison.scale)
 	var ground := _ground(bison.position.x, bison.position.y)
 	var bob := sin(bison.walk_phase * 2.0) * body_bob * bison.gait * bison.scale
-	return Transform3D(basis, Vector3(bison.position.x, ground - 0.03 + bob, bison.position.y))
+	return Transform3D(bison_basis, Vector3(bison.position.x, ground - 0.03 + bob, bison.position.y))
 
 func _is_walkable(point: Vector2) -> bool:
 	if point.length() > bounds_radius:

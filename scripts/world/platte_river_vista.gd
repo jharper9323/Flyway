@@ -645,7 +645,7 @@ func _place_sandbars() -> void:
 		if model == null:
 			return
 		var footprint := rng.randf_range(sandbar_scale.x, sandbar_scale.y)
-		var scale := Vector3(
+		var sandbar_mesh_scale := Vector3(
 			footprint * rng.randf_range(sandbar_long_jitter.x, sandbar_long_jitter.y),
 			footprint * rng.randf_range(sandbar_vertical_jitter.x, sandbar_vertical_jitter.y),
 			footprint * rng.randf_range(sandbar_wide_jitter.x, sandbar_wide_jitter.y)
@@ -656,15 +656,15 @@ func _place_sandbars() -> void:
 		var elevation := ground + rng.randf_range(sandbar_elevation.x, sandbar_elevation.y)
 		model.name = "Sandbar%d" % (placed + 1)
 		model.transform = Transform3D(
-			Basis(Vector3.UP, yaw).scaled(scale),
+			Basis(Vector3.UP, yaw).scaled(sandbar_mesh_scale),
 			Vector3(spot.x, elevation, spot.y)
 		)
 		add_child(model)
 		_add_sandbar_collider(model)
 		_sandbar_spots.append(spot)
-		_sandbar_tops.append(elevation + SANDBAR_CROWN_TOP * scale.y)
+		_sandbar_tops.append(elevation + SANDBAR_CROWN_TOP * sandbar_mesh_scale.y)
 		# The wet edge is across the narrow axis, where the hump falls into the channel.
-		var edge := Vector2(sin(yaw), cos(yaw)) * (1.7 * scale.z)
+		var edge := Vector2(sin(yaw), cos(yaw)) * (1.7 * sandbar_mesh_scale.z)
 		_sandbar_edges.append(spot + edge)
 		_sandbar_edges.append(spot - edge)
 		placed += 1
@@ -696,10 +696,10 @@ func _nearest_channel_index(x: float, z: float) -> int:
 ## hand's width above the sand.
 func _add_sandbar_collider(model: Node3D) -> void:
 	var faces := PackedVector3Array()
-	var basis := model.transform.basis
+	var model_basis := model.transform.basis
 	for child in model.get_children():
 		if child is Node3D:
-			_collect_sandbar_faces(child, Transform3D(basis, Vector3.ZERO), faces)
+			_collect_sandbar_faces(child, Transform3D(model_basis, Vector3.ZERO), faces)
 	if faces.is_empty():
 		return
 	var body := StaticBody3D.new()
@@ -721,13 +721,13 @@ func _collect_sandbar_faces(node: Node3D, xform: Transform3D, faces: PackedVecto
 	var node_name := String(node.name).to_lower()
 	if node_name.contains("grass") or node_name.contains("pebble"):
 		return
-	var transform := xform * node.transform
+	var child_xform := xform * node.transform
 	if node is MeshInstance3D and node.mesh is ArrayMesh:
 		for vertex: Vector3 in (node.mesh as ArrayMesh).get_faces():
-			faces.append(transform * vertex)
+			faces.append(child_xform * vertex)
 	for child in node.get_children():
 		if child is Node3D:
-			_collect_sandbar_faces(child, transform, faces)
+			_collect_sandbar_faces(child, child_xform, faces)
 
 ## Riparian cottonwood groves along the outer riverbanks.
 func _place_cottonwood_groves() -> void:
@@ -750,13 +750,13 @@ func _place_cottonwood_groves() -> void:
 				continue
 			if _inside_any_cornfield(x, z, 3.0):
 				continue
-			var scale := rng.randf_range(tree_scale.x, tree_scale.y)
-			var basis := Basis.from_euler(Vector3(
+			var tree_mesh_scale := rng.randf_range(tree_scale.x, tree_scale.y)
+			var tree_basis := Basis.from_euler(Vector3(
 				rng.randf_range(-0.03, 0.03),
 				rng.randf_range(0.0, TAU),
 				rng.randf_range(-0.03, 0.03)
-			)).scaled(Vector3.ONE * scale)
-			transforms.append(Transform3D(basis, Vector3(x, ground - 0.1, z)))
+			)).scaled(Vector3.ONE * tree_mesh_scale)
+			transforms.append(Transform3D(tree_basis, Vector3(x, ground - 0.1, z)))
 			planted += 1
 	_add_multimesh("CottonwoodGroves", MODEL_COTTONWOOD, transforms, true)
 
@@ -785,9 +785,9 @@ func _place_cornfields() -> void:
 					continue
 				if _near_grove(x, z, 3.0):
 					continue
-				var scale := rng.randf_range(cornfield_scale.x, cornfield_scale.y)
-				var basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * scale)
-				transforms.append(Transform3D(basis, Vector3(x, ground - 0.02, z)))
+				var cornfield_mesh_scale := rng.randf_range(cornfield_scale.x, cornfield_scale.y)
+				var patch_basis := Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * cornfield_mesh_scale)
+				transforms.append(Transform3D(patch_basis, Vector3(x, ground - 0.02, z)))
 				_cornfield_patch_centers.append(Vector2(x, z))
 			if full:
 				break
@@ -820,7 +820,7 @@ func _place_driftwood_perches() -> void:
 		if model == null:
 			return
 		var spot := _sandbar_spots[index % _sandbar_spots.size()]
-		var scale := rng.randf_range(driftwood_scale.x, driftwood_scale.y)
+		var driftwood_mesh_scale := rng.randf_range(driftwood_scale.x, driftwood_scale.y)
 		var side := 1.0 if index % 2 == 0 else -1.0
 		var x := spot.x + rng.randf_range(-2.4, 2.4)
 		var z := spot.y + side * rng.randf_range(1.4, 2.4)
@@ -832,25 +832,25 @@ func _place_driftwood_perches() -> void:
 		var yaw := rng.randf_range(0.0, TAU)
 		model.name = "Driftwood%d" % (index + 1)
 		model.transform = Transform3D(
-			Basis(Vector3.UP, yaw).scaled(Vector3.ONE * scale),
+			Basis(Vector3.UP, yaw).scaled(Vector3.ONE * driftwood_mesh_scale),
 			Vector3(x, ground, z)
 		)
 		add_child(model)
-		_add_driftwood_collider(Vector3(x, ground, z), yaw, scale)
+		_add_driftwood_collider(Vector3(x, ground, z), yaw, driftwood_mesh_scale)
 		_driftwood_spots.append(Vector2(x, z))
 
 ## A thin box around the log on the driftwood layer. The ground probe ignores it, so
 ## a fly-past never auto-lands on the log.
-func _add_driftwood_collider(base: Vector3, yaw: float, scale: float) -> void:
+func _add_driftwood_collider(base: Vector3, yaw: float, mesh_scale: float) -> void:
 	var body := StaticBody3D.new()
 	body.name = "DriftwoodBody"
 	body.collision_layer = LAYER_DRIFTWOOD
 	body.collision_mask = 0
-	body.position = base + Vector3(0.0, 0.32 * scale, 0.0)
+	body.position = base + Vector3(0.0, 0.32 * mesh_scale, 0.0)
 	body.rotation.y = yaw
 	add_child(body)
 	var box := BoxShape3D.new()
-	box.size = Vector3(4.4 * scale, 0.55 * scale, 0.75 * scale)
+	box.size = Vector3(4.4 * mesh_scale, 0.55 * mesh_scale, 0.75 * mesh_scale)
 	var collision := CollisionShape3D.new()
 	collision.shape = box
 	body.add_child(collision)
@@ -1032,7 +1032,7 @@ func _nearest_sandbar_index(target: Vector2) -> int:
 
 func _add_perch(
 	display_name: String,
-	position: Vector3,
+	perch_pos: Vector3,
 	yaw_rad: float,
 	prompt_radius: float,
 	stamina_multiplier: float
@@ -1040,7 +1040,7 @@ func _add_perch(
 	var perch := PerchPoint.new()
 	perch.name = "Perch_%s" % display_name.replace(" ", "_")
 	perch.display_name = display_name
-	perch.position = position
+	perch.position = perch_pos
 	perch.rotation.y = yaw_rad
 	perch.prompt_radius = prompt_radius
 	perch.stamina_regen_multiplier = stamina_multiplier
@@ -1276,7 +1276,7 @@ func _add_forage_pickup(pickup_id: String, display_name: String, kind: int, spot
 	pickup.name = "Forage_%s" % pickup_id
 	pickup.pickup_id = pickup_id
 	pickup.display_name = display_name
-	pickup.kind = kind
+	pickup.kind = kind as ForagePickup.Kind
 	pickup.pickup_radius = forage_pickup_radius
 	pickup.position = Vector3(spot.x, height, spot.y)
 	add_child(pickup)
@@ -1337,7 +1337,7 @@ func _spawn_companions() -> void:
 		CompanionBird.RIGHT_BACK_SLOT,
 		CompanionBird.REAR_WING_SLOT,
 	]
-	var basis := Basis(Vector3.UP, heading)
+	var flock_basis := Basis(Vector3.UP, heading)
 	for index in count:
 		var companion := scene.instantiate() as CompanionBird
 		if companion == null:
@@ -1347,7 +1347,7 @@ func _spawn_companions() -> void:
 		companion.slot_index = index
 		companion.slot = slot
 		companion.starts_in_flock = true
-		companion.position = origin + basis * slot
+		companion.position = origin + flock_basis * slot
 		companion.rotation.y = heading
 		add_child(companion)
 
@@ -1400,7 +1400,7 @@ func _merge_scene_meshes(model_path: String) -> ArrayMesh:
 	return merged
 
 func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMesh) -> void:
-	var transform := parent_transform * node.transform
+	var child_xform := parent_transform * node.transform
 	if node is MeshInstance3D:
 		var source := node as MeshInstance3D
 		var mesh := source.mesh
@@ -1408,7 +1408,7 @@ func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMe
 			for surface_index in mesh.get_surface_count():
 				var surface := SurfaceTool.new()
 				surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-				surface.append_from(mesh, surface_index, transform)
+				surface.append_from(mesh, surface_index, child_xform)
 				var material := source.material_override
 				if material == null:
 					material = mesh.surface_get_material(surface_index)
@@ -1417,4 +1417,4 @@ func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMe
 				surface.commit(merged)
 	for child in node.get_children():
 		if child is Node3D:
-			_append_meshes(child as Node3D, transform, merged)
+			_append_meshes(child as Node3D, child_xform, merged)

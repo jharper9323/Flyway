@@ -634,21 +634,21 @@ func _apply_camera_ground_clearance() -> void:
 	spring_arm.global_position.y += raise
 	_camera_target.y = maxf(_camera_target.y, spring_arm.global_position.y)
 
-## Returns how far `position` must rise to sit above the terrain/nest surface,
+## Returns how far the probe position must rise to sit above the terrain/nest surface,
 ## or 0.0 when it is already clear. The probe runs from well above to well below
 ## the position and uses the first surface hit: if that surface is above the
 ## position, the position is inside (or under) the mesh and needs lifting.
-func _terrain_clearance_offset(position: Vector3) -> float:
-	var origin := position + Vector3.UP * CAMERA_TERRAIN_PROBE_HEIGHT
-	var end := position - Vector3.UP * CAMERA_TERRAIN_PROBE_HEIGHT
+func _terrain_clearance_offset(probe_pos: Vector3) -> float:
+	var origin := probe_pos + Vector3.UP * CAMERA_TERRAIN_PROBE_HEIGHT
+	var end := probe_pos - Vector3.UP * CAMERA_TERRAIN_PROBE_HEIGHT
 	var query := PhysicsRayQueryParameters3D.create(origin, end, GROUND_COLLISION_MASK, [self])
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
 		return 0.0
 	var surface_y: float = hit.position.y
-	if surface_y <= position.y:
+	if surface_y <= probe_pos.y:
 		return 0.0
-	return surface_y + CAMERA_TERRAIN_MARGIN - position.y
+	return surface_y + CAMERA_TERRAIN_MARGIN - probe_pos.y
 
 ## Probes the terrain/nest layers below the bird. Tall landmark bodies are
 ## excluded so flying next to a tower/sign never counts as landing on them.
@@ -987,11 +987,11 @@ func _find_near_perch(excluded: PerchPoint = null, current: PerchPoint = null) -
 func _perch_radius(perch: PerchPoint) -> float:
 	return perch.prompt_radius if perch.prompt_radius > 0.0 else perch_prompt_radius
 
-func _set_perch_prompt(visible: bool, text: String) -> void:
-	if visible != perch_prompt_visible or text != perch_prompt_text:
-		perch_prompt_visible = visible
+func _set_perch_prompt(show_prompt: bool, text: String) -> void:
+	if show_prompt != perch_prompt_visible or text != perch_prompt_text:
+		perch_prompt_visible = show_prompt
 		perch_prompt_text = text
-		perch_prompt_changed.emit(visible, text)
+		perch_prompt_changed.emit(show_prompt, text)
 
 func _update_perch_prompt() -> void:
 	# Clear the takeoff suppression once the player is outside the perch they
@@ -1015,13 +1015,13 @@ func _update_perch_prompt() -> void:
 	var perch := _find_near_perch(_prompt_suppressed_perch, _prompt_perch)
 	# The swoop is a committed move and the perch under the bird is already its own:
 	# neither advertises a prompt, so the label cannot hang over the landing.
-	var visible := (
+	var show_prompt := (
 		perch != null
 		and state != FlightState.APPROACHING_PERCH
 		and perch != _perch
 	)
-	_prompt_perch = perch if visible else null
+	_prompt_perch = perch if show_prompt else null
 	var text := ""
-	if visible:
+	if show_prompt:
 		text = "[E] Perch: %s" % perch.display_name
-	_set_perch_prompt(visible, text)
+	_set_perch_prompt(show_prompt, text)

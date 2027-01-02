@@ -269,9 +269,9 @@ func _set_leg_pitch(leg: Node3D, pitch: float) -> void:
 		leg.rotation.x = pitch
 
 func _pose(deer: Deer) -> Transform3D:
-	var basis := Basis(Vector3.UP, deer.heading).scaled(Vector3.ONE * deer.scale)
+	var animal_basis := Basis(Vector3.UP, deer.heading).scaled(Vector3.ONE * deer.scale)
 	var bob := sin(deer.walk_phase * 2.0) * body_bob * deer.gait * deer.scale
-	return Transform3D(basis, Vector3(deer.position.x, deer.ground - 0.02 + bob, deer.position.y))
+	return Transform3D(animal_basis, Vector3(deer.position.x, deer.ground - 0.02 + bob, deer.position.y))
 
 func _is_walkable(point: Vector2) -> bool:
 	if point.length() > bounds_radius:

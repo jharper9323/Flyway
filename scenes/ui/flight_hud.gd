@@ -243,12 +243,12 @@ func _update_banner_pill(pill: Panel, label: Label) -> void:
 	pill.size = pill_size
 	pill.position = label.position + (label.size - pill_size) * 0.5
 
-func _on_perch_prompt_changed(visible: bool, text: String) -> void:
+func _on_perch_prompt_changed(show_prompt: bool, text: String) -> void:
 	if _perch_prompt_label == null:
 		return
-	_perch_prompt_label.visible = visible
+	_perch_prompt_label.visible = show_prompt
 	_perch_prompt_label.text = text
-	_perch_prompt_label.modulate.a = 1.0 if visible else 0.0
+	_perch_prompt_label.modulate.a = 1.0 if show_prompt else 0.0
 
 func _on_took_off() -> void:
 	_show_toast("Took off", true)
