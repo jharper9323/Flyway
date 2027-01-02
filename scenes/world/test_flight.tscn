@@ -176,9 +176,11 @@ wind_direction = Vector3(0, 0, 1)
 boost_speed = 14.0
 stamina_drain_multiplier = 0.35
 
-[node name="Visual" type="MeshInstance3D" parent="DepartureGate"]
-transform = Transform3D(1, 0, 0, 0, -4.37114e-08, -1, 0, 1, -4.37114e-08, 0, 0, 0)
-mesh = SubResource("PlaneMesh_gate")
+[node name="ThermalColumn" type="GPUParticles3D" parent="DepartureGate"]
+amount = 30
+lifetime = 4.0
+cast_shadow = 0
+visibility_aabb = AABB(-6, 0, -6, 12, 40, 12)
 
 [node name="Shape" type="CollisionShape3D" parent="DepartureGate"]
 shape = SubResource("BoxShape3D_gate")

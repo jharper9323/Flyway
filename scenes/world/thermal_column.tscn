@@ -1,34 +1,65 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://scenes/world/thermal_column.gd" id="1_y572v"]
-[ext_resource type="Shader" path="res://shaders/thermal_glow.gdshader" id="2_p1tdg"]
 
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_itvvn"]
-render_priority = 0
-shader = ExtResource("2_p1tdg")
-shader_parameter/color = Color(0.85, 0.95, 1.0, 0.22)
-shader_parameter/intensity = 0.45
+[sub_resource type="Curve" id="Curve_tail"]
+_data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(0.5, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
+point_count = 3
 
-[sub_resource type="TorusMesh" id="TorusMesh_5xq2a"]
-material = SubResource("ShaderMaterial_itvvn")
-inner_radius = 2.0
-outer_radius = 2.6
-ring_segments = 24
-rings = 3
-subdivide_width = 0
-subdivide_depth = 0
+[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_therm"]
+sections = 16
+section_length = 0.5
+section_segments = 4
+curve = SubResource("Curve_tail")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ribbon"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.9, 0.95, 1.0, 0.6)
+blend_mode = 0
+cull_mode = 0
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_thermal"]
+emission_shape = 1
+emission_sphere_radius = 2.0
+direction = Vector3(0, 1, 0)
+spread = 20.0
+initial_velocity_min = 1.0
+initial_velocity_max = 2.5
+gravity = Vector3(0, 0.5, 0)
+angular_velocity_min = -1.0
+angular_velocity_max = 1.0
+scale_min = 0.8
+scale_max = 1.2
+color = Color(1, 0.98, 0.9, 0.7)
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_uiigh"]
 height = 12.0
 radius = 3.0
 
-[node name="ThermalColumn" type="Area3D" unique_id=686696181]
+[node name="ThermalColumn" type="Area3D"]
 collision_layer = 2
 collision_mask = 1
 script = ExtResource("1_y572v")
 
-[node name="Core" type="MeshInstance3D" parent="." unique_id=1735775117]
-mesh = SubResource("TorusMesh_5xq2a")
+[node name="RibbonTrail" type="GPUParticles3D" parent="."]
+amount = 6
+lifetime = 3.0
+trail_enabled = true
+trail_lifetime = 1.2
+draw_order = 3
+process_material = SubResource("ParticleProcessMaterial_thermal")
+draw_pass_1 = SubResource("RibbonTrailMesh_therm")
+cast_shadow = 0
+visibility_aabb = AABB(-4, -1, -4, 8, 14, 8)
 
-[node name="Shape" type="CollisionShape3D" parent="." unique_id=2068859918]
+[node name="Motes" type="GPUParticles3D" parent="."]
+amount = 24
+lifetime = 4.0
+process_material = SubResource("ParticleProcessMaterial_thermal")
+draw_pass_1 = SubResource("RibbonTrailMesh_therm")
+cast_shadow = 0
+visibility_aabb = AABB(-4, -1, -4, 8, 14, 8)
+
+[node name="Shape" type="CollisionShape3D" parent="."]
 shape = SubResource("CylinderShape3D_uiigh")
