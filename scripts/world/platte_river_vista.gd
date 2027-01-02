@@ -14,8 +14,9 @@ extends Node3D
 ##
 ## The scene owns the warm golden-amber sunset lighting; the vista itself only
 ## builds the ground, water and props. Scattered props are visual-only except the
-## sandbars (landable terrain colliders) and the driftwood (E perches on their own
-## collision layer), so flight, camera and the ground probe stay predictable.
+## sandbars (landable terrain colliders), the driftwood logs (their own collision
+## layer) and the landmark structures (E perches on their decks), so flight, camera
+## and the ground probe stay predictable.
 
 ## Fired the first time the bird flies close to a Platte River landmark.
 signal landmark_discovered(display_name: String, world_position: Vector3)
@@ -24,19 +25,46 @@ const MODEL_SANDBAR: String = "res://assets/models/platte_sandbar.glb"
 const MODEL_COTTONWOOD: String = "res://assets/models/platte_cottonwood.glb"
 const MODEL_CORNFIELD: String = "res://assets/models/platte_cornfield.glb"
 const MODEL_DRIFTWOOD: String = "res://assets/models/platte_driftwood.glb"
-const MODEL_ROWE_BLIND: String = "res://assets/platte/platte_rowe_blind.glb"
-const MODEL_CRANE_TOWER: String = "res://assets/platte/platte_crane_tower.glb"
-const MODEL_WOODEN_TRESTLE: String = "res://assets/platte/platte_wooden_trestle.glb"
-const MODEL_PARK_SIGN: String = "res://assets/platte/platte_park_sign.glb"
+const MODEL_PARK_SIGN: String = "res://assets/models/park_sign.glb"
 ## Companion birds carried over from GameState.flock_count.
 const COMPANION_SCENE_PATH: String = "res://scenes/world/companion_bird.tscn"
 
 ## Route index of the Platte River Stopover in the Whooping Crane flyway.
 const PLATTE_STOP_INDEX: int = 1
-## The sandbars are landable terrain; the driftwood perches use their own layer so
-## the ground probe never auto-lands on a thin log (E snaps the bird on instead).
+## The sandbars are landable terrain; the driftwood logs use their own layer so
+## the ground probe never auto-lands on a thin log.
 const LAYER_TERRAIN: int = 1
 const LAYER_DRIFTWOOD: int = 8
+## Local height of the dry sand crown in platte_sandbar.glb (the SandbarSand mesh,
+## above the flat SandbarWetEdge apron), used to seat the night roost on a bar.
+const SANDBAR_CROWN_TOP: float = 0.42
+## Local height of the log's moss crown in platte_driftwood.glb, used to seat the
+## night roost perch on the wood instead of a metre above it.
+const DRIFTWOOD_LOG_TOP: float = 0.67
+## Weathered-wood palette for the landmark structures, in the stop's dry gold and
+## shadowed timber tones.
+const WOOD_WALL: Color = Color(0.40, 0.31, 0.22)
+const WOOD_DECK: Color = Color(0.47, 0.35, 0.24)
+const WOOD_FRAME: Color = Color(0.34, 0.26, 0.18)
+const WOOD_SHADOW: Color = Color(0.15, 0.12, 0.09)
+## Deck heights of the landmark structures, measured to the top of each walking
+## surface so a perch origin lands exactly on it. The entrance sign's crossbeam is
+## flat at local y 2.02 in park_sign.glb.
+const BLIND_DECK_HEIGHT: float = 2.78
+const TOWER_DECK_HEIGHT: float = 4.80
+const TRESTLE_DECK_HEIGHT: float = 3.56
+const PARK_SIGN_CROSSBEAM_TOP: float = 2.02
+## Where the night roost log is bedded (XZ, snapped to the nearest braided bar) and
+## how far it is scaled up from the washed-up driftwood prop.
+const NIGHT_ROOST_SPOT: Vector2 = Vector2(50.0, 60.0)
+const NIGHT_ROOST_SCALE: float = 1.25
+## The four corners of a square footprint, used to lay out posts and railings.
+const PROP_CORNERS: Array[Vector2] = [
+	Vector2(-1.0, -1.0),
+	Vector2(1.0, -1.0),
+	Vector2(-1.0, 1.0),
+	Vector2(1.0, 1.0),
+]
 ## Total forage pickups at this stopover; matches the HUD's Forage: 0 / 12.
 const FORAGE_PICKUP_TOTAL: int = 12
 
@@ -168,11 +196,17 @@ const HORIZON_FOG: Color = Color(0.96, 0.68, 0.40)
 @export var cornfield_min_dryness: float = 0.10
 @export var max_cornfield_patches: int = 48
 
-@export_group("Driftwood Perches")
-## Washed-up logs along the sandbar edges; each one is an E perch.
+@export_group("Driftwood Logs")
+## Washed-up logs along the sandbar edges. They are scenery on their own collision
+## layer, so the ground probe never auto-lands on a thin log.
 @export var driftwood_count: int = 8
 @export var driftwood_scale: Vector2 = Vector2(0.9, 1.4)
-@export var driftwood_perch_radius: float = 12.0
+
+@export_group("Landmark Perches")
+## Distance at which a landmark deck advertises its "[E] Perch: ..." prompt.
+@export var landmark_perch_radius: float = 16.0
+## Extra stamina regeneration multiplier while resting on a landmark deck.
+@export var landmark_perch_stamina: float = 2.6
 
 @export_group("Wildlife")
 ## Roosting sandhill crane flocks at the shallow sandbar edges: one flock per
@@ -203,10 +237,14 @@ var _hills := FastNoiseLite.new()
 ## (x, z, radius, height) of every braided sandbar hump, built once in _ready.
 var _bars: PackedVector4Array = PackedVector4Array()
 var _sandbar_spots: PackedVector2Array = PackedVector2Array()
+## Dry-sand crown height of each placed bar, parallel to _sandbar_spots.
+var _sandbar_tops: PackedFloat32Array = PackedFloat32Array()
 var _sandbar_edges: PackedVector2Array = PackedVector2Array()
 var _driftwood_spots: PackedVector2Array = PackedVector2Array()
 var _cornfield_patch_centers: PackedVector2Array = PackedVector2Array()
 var _discovered: Dictionary = {}
+## One shared material per weathered-wood tone, keyed by colour.
+var _prop_materials: Dictionary = {}
 
 func _ready() -> void:
 	GameState.begin_stop(PLATTE_STOP_INDEX)
@@ -622,9 +660,9 @@ func _place_sandbars() -> void:
 			Vector3(spot.x, elevation, spot.y)
 		)
 		add_child(model)
-		var width := (scale.x + scale.z) * 0.5
-		_add_sandbar_collider(Vector3(spot.x, elevation, spot.y), 0.70 * scale.y, 1.9 * width)
+		_add_sandbar_collider(model)
 		_sandbar_spots.append(spot)
+		_sandbar_tops.append(elevation + SANDBAR_CROWN_TOP * scale.y)
 		# The wet edge is across the narrow axis, where the hump falls into the channel.
 		var edge := Vector2(sin(yaw), cos(yaw)) * (1.7 * scale.z)
 		_sandbar_edges.append(spot + edge)
@@ -652,22 +690,44 @@ func _nearest_channel_index(x: float, z: float) -> int:
 			nearest = index
 	return nearest
 
-## A short cylinder matching the dune's landable top. It sits on the terrain layer,
-## so the ground probe can land the bird on the island.
-func _add_sandbar_collider(base: Vector3, top_offset: float, radius: float) -> void:
+## A landable collider taken from the dune's own dry-sand surface, so the bird
+## stands on the visible sand. A flat cylinder was both wider than the bar and
+## taller than its crown, which left the crane hanging past the wet rim and a
+## hand's width above the sand.
+func _add_sandbar_collider(model: Node3D) -> void:
+	var faces := PackedVector3Array()
+	var basis := model.transform.basis
+	for child in model.get_children():
+		if child is Node3D:
+			_collect_sandbar_faces(child, Transform3D(basis, Vector3.ZERO), faces)
+	if faces.is_empty():
+		return
 	var body := StaticBody3D.new()
-	body.name = "SandbarBody"
-	body.position = base
+	body.name = String(model.name).replace("Sandbar", "SandbarBody")
+	body.position = model.position
 	body.collision_layer = LAYER_TERRAIN
 	body.collision_mask = 0
 	add_child(body)
-	var shape := CylinderShape3D.new()
-	shape.radius = radius
-	shape.height = top_offset + 0.1
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(faces)
 	var collision := CollisionShape3D.new()
 	collision.shape = shape
-	collision.position.y = (top_offset + 0.1) * 0.5
 	body.add_child(collision)
+
+## Collects the landable triangles of one sandbar instance. The grass tufts and
+## pebbles are left out, so a landing settles on the sand instead of balancing on
+## a blade of grass.
+func _collect_sandbar_faces(node: Node3D, xform: Transform3D, faces: PackedVector3Array) -> void:
+	var node_name := String(node.name).to_lower()
+	if node_name.contains("grass") or node_name.contains("pebble"):
+		return
+	var transform := xform * node.transform
+	if node is MeshInstance3D and node.mesh is ArrayMesh:
+		for vertex: Vector3 in (node.mesh as ArrayMesh).get_faces():
+			faces.append(transform * vertex)
+	for child in node.get_children():
+		if child is Node3D:
+			_collect_sandbar_faces(child, transform, faces)
 
 ## Riparian cottonwood groves along the outer riverbanks.
 func _place_cottonwood_groves() -> void:
@@ -747,8 +807,9 @@ func _near_grove(x: float, z: float, margin: float) -> bool:
 			return true
 	return false
 
-## Washed-up driftwood along the sandbar edges. Each log gets an E perch on its top
-## and its own collider layer so the bird lands on it cleanly instead of auto-landing.
+## Washed-up driftwood along the sandbar edges. Each log gets its own collider layer
+## so the bird flies past it instead of clipping through, and the ground probe never
+## counts it as landable ground.
 func _place_driftwood_perches() -> void:
 	if _sandbar_spots.is_empty():
 		return
@@ -779,7 +840,7 @@ func _place_driftwood_perches() -> void:
 		_driftwood_spots.append(Vector2(x, z))
 
 ## A thin box around the log on the driftwood layer. The ground probe ignores it, so
-## a fly-past never auto-lands on the log; E snaps the bird onto the perch instead.
+## a fly-past never auto-lands on the log.
 func _add_driftwood_collider(base: Vector3, yaw: float, scale: float) -> void:
 	var body := StaticBody3D.new()
 	body.name = "DriftwoodBody"
@@ -794,32 +855,180 @@ func _add_driftwood_collider(base: Vector3, yaw: float, scale: float) -> void:
 	collision.shape = box
 	body.add_child(collision)
 
-## Replaces the placeholder driftwood perches with the new Blender landmark assets.
+## The stopover's landmark structures, each carrying an E perch on the deck the
+## crane stands on. Every entry names the height of its own walking surface, so the
+## perch origin sits on the deck instead of a flat metre above the ground and the
+## snap transition finishes flush. The three wooden structures are built from boxes
+## in the stop's timber palette, so the vista needs no extra model files.
 func _place_landmark_perches() -> void:
 	var entries: Array[Dictionary] = [
-		{"model": MODEL_ROWE_BLIND, "name": "Rowe Sanctuary Blind", "pos": Vector3(-30.0, 0.0, -40.0)},
-		{"model": MODEL_CRANE_TOWER, "name": "Crane Trust Viewing Tower", "pos": Vector3(40.0, 0.0, -20.0)},
-		{"model": MODEL_WOODEN_TRESTLE, "name": "Historic Wooden Trestle", "pos": Vector3(0.0, 0.0, 30.0)},
-		{"model": MODEL_PARK_SIGN, "name": "Platte River Stopover Entrance", "pos": Vector3(-60.0, 0.0, 90.0)},
-		{"model": MODEL_DRIFTWOOD, "name": "Sandbar Night Roost", "pos": Vector3(50.0, 0.0, 60.0)},
+		{
+			"name": "Rowe Sanctuary Blind",
+			"pos": Vector2(-30.0, -40.0),
+			"yaw": 0.35,
+			"deck": BLIND_DECK_HEIGHT,
+			"kind": "blind",
+		},
+		{
+			"name": "Crane Trust Viewing Tower",
+			"pos": Vector2(40.0, -20.0),
+			"yaw": -0.55,
+			"deck": TOWER_DECK_HEIGHT,
+			"kind": "tower",
+		},
+		{
+			"name": "Historic Wooden Trestle",
+			"pos": Vector2(0.0, 30.0),
+			"yaw": 0.0,
+			"deck": TRESTLE_DECK_HEIGHT,
+			"kind": "trestle",
+		},
+		{
+			"name": "Platte River Stopover Entrance",
+			"pos": Vector2(-60.0, 90.0),
+			"yaw": 2.1,
+			"deck": PARK_SIGN_CROSSBEAM_TOP,
+			"kind": "sign",
+		},
 	]
-	for entry in entries:
-		var model_path: String = entry["model"] as String
-		var model := _instantiate_model(model_path)
-		if model == null:
-			continue
-		var pos: Vector3 = entry["pos"] as Vector3
-		var ground := _height_at(pos.x, pos.z)
-		model.name = (entry["name"] as String).replace(" ", "")
-		model.position = Vector3(pos.x, ground, pos.z)
-		add_child(model)
+	for entry: Dictionary in entries:
+		var pos: Vector2 = entry["pos"]
+		var yaw: float = entry["yaw"]
+		var ground := _height_at(pos.x, pos.y)
+		var prop := _build_landmark_prop(entry["kind"] as String)
+		if prop != null:
+			prop.name = (entry["name"] as String).replace(" ", "")
+			prop.position = Vector3(pos.x, ground, pos.y)
+			prop.rotation.y = yaw
+			add_child(prop)
 		_add_perch(
 			entry["name"] as String,
-			Vector3(pos.x, ground + 1.0, pos.z),
-			0.0,
-			driftwood_perch_radius,
-			2.6
+			Vector3(pos.x, ground + (entry["deck"] as float), pos.y),
+			yaw,
+			landmark_perch_radius,
+			landmark_perch_stamina
 		)
+	_place_night_roost()
+
+## Builds one landmark structure in its own local space, with its walking deck at
+## the matching deck-height constant.
+func _build_landmark_prop(kind: String) -> Node3D:
+	if kind == "sign":
+		return _instantiate_model(MODEL_PARK_SIGN)
+	var prop := Node3D.new()
+	match kind:
+		"blind":
+			_add_prop_box(prop, Vector3(3.4, 2.6, 2.8), Vector3(0.0, 1.30, 0.0), WOOD_WALL)
+			_add_prop_box(prop, Vector3(2.2, 0.34, 0.08), Vector3(0.0, 1.86, 1.42), WOOD_SHADOW)
+			_add_prop_box(
+				prop, Vector3(3.8, 0.18, 3.2), Vector3(0.0, BLIND_DECK_HEIGHT - 0.09, 0.0), WOOD_DECK
+			)
+			_add_deck_rails(prop, 1.75, 1.45, BLIND_DECK_HEIGHT, 0.50)
+		"tower":
+			for corner: Vector2 in PROP_CORNERS:
+				_add_prop_box(
+					prop, Vector3(0.22, 4.6, 0.22), Vector3(corner.x * 1.25, 2.30, corner.y * 1.25), WOOD_FRAME
+				)
+			_add_prop_box(prop, Vector3(2.7, 0.16, 0.16), Vector3(0.0, 2.40, -1.25), WOOD_FRAME)
+			_add_prop_box(prop, Vector3(2.7, 0.16, 0.16), Vector3(0.0, 2.40, 1.25), WOOD_FRAME)
+			_add_prop_box(
+				prop, Vector3(3.4, 0.20, 3.4), Vector3(0.0, TOWER_DECK_HEIGHT - 0.10, 0.0), WOOD_DECK
+			)
+			_add_deck_rails(prop, 1.55, 1.55, TOWER_DECK_HEIGHT, 0.60)
+		"trestle":
+			_add_prop_box(
+				prop, Vector3(13.0, 0.32, 2.6), Vector3(0.0, TRESTLE_DECK_HEIGHT - 0.16, 0.0), WOOD_DECK
+			)
+			for x: float in [-5.2, -2.0, 2.0, 5.2]:
+				for side: float in [-1.0, 1.0]:
+					_add_prop_box(prop, Vector3(0.26, 3.24, 0.26), Vector3(x, 1.62, side), WOOD_FRAME)
+				_add_prop_box(prop, Vector3(0.30, 0.24, 2.6), Vector3(x, 3.12, 0.0), WOOD_FRAME)
+			for side: float in [-1.0, 1.0]:
+				_add_prop_box(
+					prop,
+					Vector3(13.0, 0.12, 0.14),
+					Vector3(0.0, TRESTLE_DECK_HEIGHT + 0.14, side * 0.85),
+					WOOD_FRAME
+				)
+	return prop
+
+## Corner posts and two side rails around a deck, so a landmark perch reads as a
+## railed overlook instead of a bare slab.
+func _add_deck_rails(
+	parent: Node3D, half_x: float, half_z: float, deck_height: float, rail_height: float
+) -> void:
+	for corner: Vector2 in PROP_CORNERS:
+		_add_prop_box(
+			parent,
+			Vector3(0.12, rail_height, 0.12),
+			Vector3(corner.x * half_x, deck_height + rail_height * 0.5, corner.y * half_z),
+			WOOD_FRAME
+		)
+	for side: float in [-1.0, 1.0]:
+		_add_prop_box(
+			parent,
+			Vector3(half_x * 2.0, 0.10, 0.10),
+			Vector3(0.0, deck_height + rail_height, side * half_z),
+			WOOD_FRAME
+		)
+
+func _add_prop_box(parent: Node3D, size: Vector3, offset: Vector3, colour: Color) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.position = offset
+	instance.material_override = _prop_material(colour)
+	parent.add_child(instance)
+
+func _prop_material(colour: Color) -> StandardMaterial3D:
+	var cached: StandardMaterial3D = _prop_materials.get(colour)
+	if cached != null:
+		return cached
+	var material := StandardMaterial3D.new()
+	material.albedo_color = colour
+	material.roughness = 0.92
+	material.metallic = 0.0
+	_prop_materials[colour] = material
+	return material
+
+## The Sandbar Night Roost: a washed-up cottonwood log bedded on the dry crown of
+## the braided bar nearest the middle of the valley. The perch sits on the log's
+## moss crown, so the crane lands on the wood instead of hovering above it.
+func _place_night_roost() -> void:
+	var index := _nearest_sandbar_index(NIGHT_ROOST_SPOT)
+	if index < 0:
+		return
+	var model := _instantiate_model(MODEL_DRIFTWOOD)
+	if model == null:
+		return
+	var spot := _sandbar_spots[index]
+	var crown := _sandbar_tops[index]
+	var yaw := 0.6
+	model.name = "SandbarNightRoost"
+	model.transform = Transform3D(
+		Basis(Vector3.UP, yaw).scaled(Vector3.ONE * NIGHT_ROOST_SCALE),
+		Vector3(spot.x, crown, spot.y)
+	)
+	add_child(model)
+	_add_perch(
+		"Sandbar Night Roost",
+		Vector3(spot.x, crown + DRIFTWOOD_LOG_TOP * NIGHT_ROOST_SCALE, spot.y),
+		yaw,
+		landmark_perch_radius,
+		landmark_perch_stamina
+	)
+
+## Index of the placed sandbar closest to `target`, or -1 when none was placed.
+func _nearest_sandbar_index(target: Vector2) -> int:
+	var best := -1
+	var best_distance := INF
+	for index in _sandbar_spots.size():
+		var distance := _sandbar_spots[index].distance_to(target)
+		if distance < best_distance:
+			best_distance = distance
+			best = index
+	return best
 
 func _add_perch(
 	display_name: String,
