@@ -285,7 +285,7 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export var salt_perch_scale: float = 1.0
 @export var salt_perch_yaw_deg: float = -20.0
 ## Karst Sinkhole & Pine Lake Cliffs (north): a limestone ledge on the rim.
-@export var karst_ledge_position: Vector2 = Vector2(60.0, -50.0)
+@export var karst_ledge_position: Vector2 = Vector2(46.0, -26.0)
 @export var karst_ledge_scale: float = 1.15
 @export var karst_ledge_yaw_deg: float = 35.0
 ## Wood Bison Meadow (east): a blind and a fallen-log perch for the herd.
@@ -300,7 +300,7 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 @export var beaver_lodge_position: Vector2 = Vector2(-22.0, 94.0)
 @export var beaver_lodge_scale: float = 1.1
 @export var beaver_lodge_yaw_deg: float = 0.0
-@export var flooded_stump_position: Vector2 = Vector2(2.0, 98.0)
+@export var flooded_stump_position: Vector2 = Vector2(2.0, 97.0)
 @export var flooded_stump_scale: float = 1.0
 ## Four stepped pond basins in the beaver-dam marsh: (x, z, outer radius, depth).
 @export var stepped_ponds: PackedVector4Array = PackedVector4Array([
