@@ -12,6 +12,9 @@ signal migration_completed
 ## Emitted the first time the bird rests on a Golden Hour viewpoint; `landmark_name`
 ## is the landmark it overlooks and `fact` is that postcard's one-line park fact.
 signal postcard_unlocked(landmark_name: String, fact: String)
+## Emitted when the Golden Hour postcard cinematic starts or ends. The flight HUD
+## uses it to hide every element and restore them when the shot is over.
+signal postcard_mode_changed(active: bool)
 ## Emitted when a rare feather or pebble is picked up; `count` is 1..RARE_COLLECTIBLE_TOTAL.
 signal rare_collectible_collected(display_name: String, count: int)
 ## Emitted when a companion bird joins the flock; count is the new flock size.
@@ -41,6 +44,13 @@ const FORAGE_STAMINA_BONUS: float = 5.0
 var migration_elapsed_sec: float = 0.0
 ## Landmark display names discovered this run (in memory).
 var discovered_landmarks: Array[String] = []
+## Stable ids behind those names (e.g. "WoodBisonHerd1" or "SaltPlains"). The
+## dictionary, not the display name, is the one-shot guard so three bison herds
+## all reporting "Wood Bison Herd" can never re-fire the same banner.
+var discovered_ids: Dictionary = {}
+## True while a Golden Hour postcard cinematic is on screen. The HUD hides every
+## element while it is set and restores its previous visibility on exit.
+var postcard_mode: bool = false
 ## Golden Hour postcard facts keyed by landmark name, plus the discovery order the
 ## journal lists them in.
 var postcards: Dictionary = {}
@@ -209,12 +219,33 @@ func refill_stamina_to_max() -> void:
 	bird.set("stamina", max_stamina)
 	bird.stamina_changed.emit(1.0)
 
-func discover_landmark(display_name: String) -> bool:
-	if display_name in discovered_landmarks:
+## Records a landmark/wildlife discovery. `discovery_id` is the stable volume id
+## ("WoodBisonHerd1", "SaltPlains", ...); when omitted the display name is used.
+## Returns false when that id was already announced, so the same banner can never
+## fire twice per session even if several volumes report the same display name.
+func discover_landmark(display_name: String, discovery_id: String = "") -> bool:
+	if display_name.is_empty():
 		return false
+	var id := discovery_id if not discovery_id.is_empty() else display_name
+	if discovered_ids.has(id):
+		return false
+	if discovered_landmarks.has(display_name):
+		# A different id shares a display name (e.g. a second bison herd): the
+		# name is already on the player's list, so stay quiet and keep the first id.
+		discovered_ids[id] = display_name
+		return false
+	discovered_ids[id] = display_name
 	discovered_landmarks.append(display_name)
 	stop_discoveries += 1
 	return true
+
+## Enters or leaves Golden Hour postcard mode. The HUD observes this signal and
+## hides/restores every element as a unit.
+func set_postcard_mode(active: bool) -> void:
+	if postcard_mode == active:
+		return
+	postcard_mode = active
+	postcard_mode_changed.emit(active)
 
 ## Stores a Golden Hour postcard the first time its viewpoint is rested on.
 ## Returns false when the landmark already has one, so the camera pan can stay

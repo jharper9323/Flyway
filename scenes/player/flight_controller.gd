@@ -300,8 +300,40 @@ func _ready() -> void:
 		gs.flock_joined.connect(_on_flock_joined)
 	_flock_count = GameState.flock_count
 
-	# Wood Buffalo starting flow: the Whooping Crane begins perched on its nest.
 	_setup_perched_start(species)
+
+## Perch points are data-only Node3D in this stopover, but a perch may be (or
+## hold) an Area3D. Wire each one once so a body leaving a perch volume clears
+## the "[E] Perch: ..." label instead of letting it linger. Re-checked on the
+## per-frame prompt update so perches added after _ready are covered too.
+var _watched_perch_areas: Dictionary = {}
+
+func _ensure_perch_exit_connections() -> void:
+	for perch in get_tree().get_nodes_in_group("perch_points"):
+		_watch_perch_area(perch)
+
+func _watch_perch_area(perch: Node) -> void:
+	if perch == null or not is_instance_valid(perch):
+		return
+	if perch is Area3D:
+		if _watched_perch_areas.has(perch):
+			return
+		_watched_perch_areas[perch] = true
+		(perch as Area3D).body_exited.connect(_on_perch_area_exited.bind(perch))
+		return
+	for child in perch.get_children():
+		_watch_perch_area(child)
+
+## Clears the prompt when the bird leaves a perch volume, so the stale
+## "[E] Perch: ..." cannot linger after the body exits the area. When the bird
+## was standing on that perch, forget it too so it is not treated as current.
+func _on_perch_area_exited(body: Node3D, perch: Node) -> void:
+	if body != self:
+		return
+	if _perch == perch:
+		_perch = null
+	_prompt_perch = null
+	_set_perch_prompt(false, "")
 
 func _load_active_species() -> BirdSpecies:
 	var gs := _find_game_state()
@@ -548,7 +580,7 @@ func _try_takeoff() -> void:
 	# after takeoff and lingers mid-flight.
 	_prompt_suppressed_perch = _perch
 	_perch = null
-	_set_perch_prompt(false, "")
+	_hide_perch_prompt()
 	state = FlightState.FLYING
 	_begin_takeoff()
 
@@ -865,7 +897,7 @@ func _cancel_approach_and_takeoff() -> void:
 	# its prompt should not reappear while the bird launches away from it.
 	_prompt_suppressed_perch = _perch
 	_perch = null
-	_set_perch_prompt(false, "")
+	_hide_perch_prompt()
 	_begin_takeoff()
 
 ## True while the bird is settled on a perch or the terrain; companions use
@@ -993,11 +1025,20 @@ func _set_perch_prompt(show_prompt: bool, text: String) -> void:
 		perch_prompt_text = text
 		perch_prompt_changed.emit(show_prompt, text)
 
+## Hides the "[E] Perch" label and forgets which perch it advertised, without
+## touching the takeoff suppression anchor (the caller sets that so the label
+## cannot snap back on the first frame after launch).
+func _hide_perch_prompt() -> void:
+	_prompt_perch = null
+	_set_perch_prompt(false, "")
+
 func _update_perch_prompt() -> void:
-	# Clear the takeoff suppression once the player is outside the perch they
+	# Wire any Area3D perch volumes that appeared after _ready, then clear the
+	# takeoff suppression once the player is outside the perch they
 	# left, so a later return can advertise it again. The radius matches the
 	# prompt's own hysteresis, so the label cannot come back on the frame the
 	# suppression lifts.
+	_ensure_perch_exit_connections()
 	if _prompt_suppressed_perch != null:
 		if not is_instance_valid(_prompt_suppressed_perch):
 			_prompt_suppressed_perch = null
