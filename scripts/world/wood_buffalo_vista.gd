@@ -18,6 +18,9 @@ extends Node3D
 
 ## Fired the first time the bird flies close to a landmark, so the HUD can name it.
 signal landmark_discovered(display_name: String, world_position: Vector3)
+## Same event with the stable discovery id, so one display name shared by several
+## volumes (the three wood bison herds) still produces a single banner.
+signal landmark_discovery_id(discovery_id: String, display_name: String, world_position: Vector3)
 
 const MODEL_SPRUCE: String = "res://assets/models/spruce_tree.glb"
 const MODEL_TAMARACK: String = "res://assets/models/tamarack_tree.glb"
@@ -1361,6 +1364,8 @@ func _create_golden_hour_camera() -> void:
 	_golden_hour_camera.pan_out_sec = viewpoint_pan_out_sec
 	_golden_hour_camera.frame_distance = viewpoint_frame_distance
 	_golden_hour_camera.frame_height = viewpoint_frame_height
+	_golden_hour_camera.pan_started.connect(_on_postcard_mode_started)
+	_golden_hour_camera.pan_finished.connect(_on_postcard_mode_finished)
 	add_child(_golden_hour_camera)
 
 ## Scenic perches over the salt plains, the karst bowl and the beaver dam. The
@@ -1495,6 +1500,14 @@ func _on_viewpoint_entered(_landmark_name: String, focus_position: Vector3, perc
 	if _golden_hour_camera == null:
 		return
 	_golden_hour_camera.play_pan(focus_position, perch_position)
+
+## Golden Hour postcard mode: the cinematic camera owns the HUD suppression for
+## the duration of the shot so the player can watch the landmark without overlay.
+func _on_postcard_mode_started() -> void:
+	GameState.set_postcard_mode(true)
+
+func _on_postcard_mode_finished() -> void:
+	GameState.set_postcard_mode(false)
 
 ## Five tucked-away finds: a pebble in the sinkhole bowl, a feather past the far
 ## end of the dam, one under the tower, one out on the salt pan and one behind the
@@ -1737,6 +1750,7 @@ func _on_discovery_body_entered(body: Node3D, display_name: String, centre: Vect
 		return
 	_discovered[discovery_key] = true
 	landmark_discovered.emit(display_name, centre)
+	landmark_discovery_id.emit(discovery_key, display_name, centre)
 
 ## Reed bed along the channel banks around the dam. The scattered cattails keep
 ## out of the dam's capsule, so this plants a guaranteed cluster in the shallows.

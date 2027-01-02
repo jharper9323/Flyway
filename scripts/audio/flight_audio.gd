@@ -131,8 +131,8 @@ func play_flap() -> void:
 	_flap_env = 1.0
 
 func _update_wind_params() -> void:
-	var base_pitch: float = float(lerp(wind_min_pitch, wind_max_pitch, _speed_ratio))
-	var base_volume: float = float(lerp(wind_min_volume, wind_max_volume, _speed_ratio))
+	var base_pitch := lerpf(wind_min_pitch, wind_max_pitch, _speed_ratio)
+	var base_volume := lerpf(wind_min_volume, wind_max_volume, _speed_ratio)
 	# Thermal swell: airy hum lift.
 	_pitch = base_pitch * (1.0 + 0.12 * _thermal_level)
 	_volume = base_volume * (1.0 + 0.35 * _thermal_level + 0.25 * _tailwind_level)

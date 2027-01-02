@@ -29,6 +29,11 @@ var _framed: Transform3D = Transform3D.IDENTITY
 var _elapsed: float = 0.0
 var _active: bool = false
 
+## Emitted when a postcard shot starts and when it hands the camera back. The
+## flight HUD uses these to hide every element for the shot and restore them after.
+signal pan_started
+signal pan_finished
+
 func _ready() -> void:
 	_camera = Camera3D.new()
 	_camera.name = "GoldenHourShot"
@@ -52,6 +57,7 @@ func play_pan(focus: Vector3, player_position: Vector3) -> void:
 	_camera.current = true
 	_active = true
 	_elapsed = 0.0
+	pan_started.emit()
 
 func is_panning() -> bool:
 	return _active
@@ -99,3 +105,4 @@ func _finish() -> void:
 	if is_instance_valid(_player_camera):
 		_player_camera.current = true
 	_player_camera = null
+	pan_finished.emit()
