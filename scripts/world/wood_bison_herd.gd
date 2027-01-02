@@ -3,18 +3,19 @@ extends Node3D
 
 ## Lightweight wood bison herd for one of the Wood Buffalo park meadows.
 ##
-## Every animal is a plain `Node3D` instance of `wood_bison.glb` moved straight onto
-## the vista terrain: it walks slowly forward with a diagonal leg gait, stops now and
-## then to graze, and turns smoothly away from water, the map edge and any avoided
-## clearing. Nothing here uses physics or animation players: the wander state is
-## stepped a few times a second and the four hip-pivoted leg nodes are posed every
-## frame, so two dozen animals stay cheap next to the scatter.
+## Every animal is a `Node3D` container holding one `wood_bison_v2.glb` (walking)
+## or `wood_bison_grazing.glb` (grazing) model. The herd walks slowly on the terrain
+## with a diagonal leg gait, follows a gentle closed wander loop, and pauses to graze;
+## grazing animals stay anchored with a head scan and a subtle idle sway. The model is
+## swapped on each state change, so the walk and grazing meshes both appear without
+## doubling the herd's draw cost. Nothing here uses physics or animation players.
 ##
 ## The vista owns the terrain, so it hands over a height sampler callable plus the
 ## circles the herd should keep out of (the salt sheet, the landing shelf, landmarks).
 
-const MODEL_PATH: String = "res://assets/models/wood_bison.glb"
-## Grazing holds position (with a slow drift) until the timer runs out, then walks.
+const MODEL_WALK: String = "res://assets/models/wood_bison_v2.glb"
+const MODEL_GRAZE: String = "res://assets/models/wood_bison_grazing.glb"
+## Grazing holds position (with no drift) until the timer runs out, then walks.
 const GRAZING: int = 0
 const WALKING: int = 1
 
@@ -23,9 +24,8 @@ const WALKING: int = 1
 @export var spawn_center: Vector2 = Vector2(-14.0, 44.0)
 @export var spawn_radius: float = 16.0
 @export var scale_range: Vector2 = Vector2(0.95, 1.15)
-## Slow forward speed while wandering, and the drift speed while grazing, in m/s.
+## Slow forward speed while wandering, in m/s. Grazing animals do not move.
 @export var walk_speed: float = 0.6
-@export var graze_speed: float = 0.05
 ## Yaw rate used to swing the herd away from obstacles, in radians per second.
 @export var turn_rate: float = 0.8
 @export var walk_duration: Vector2 = Vector2(5.0, 13.0)
@@ -41,7 +41,7 @@ const WALKING: int = 1
 ## Gentle head nod while grazing, in radians and cycles per second.
 @export var graze_nod_angle: float = 0.06
 @export var graze_nod_hz: float = 0.18
-## How far an animal may stray from the point it spawned on, in metres.
+## How far an animal may stray from its spawn/home point, in metres.
 @export var roam_radius: float = 20.0
 ## Ground must sit this far above the water line before a bison will walk on it.
 @export var min_dryness: float = 0.10
@@ -52,15 +52,32 @@ const WALKING: int = 1
 ## cheap while the slow walk and graze drift still read as continuous.
 @export var ai_interval: float = 0.1
 @export var seed: int = 4127
+## Slow closed wander loop. Walking animals circle their home point on an ellipse;
+## the radii/speeds are randomised per animal so the herd does not move as one.
+@export var loop_radius_min: float = 5.0
+@export var loop_radius_max: float = 14.0
+@export var loop_speed_min: float = 0.05
+@export var loop_speed_max: float = 0.12
+@export var loop_wander: float = 0.45
+## Hooves sit this far below the sampled terrain to hide the mesh/terrain seam.
+@export var foot_sink: float = 0.015
+## Grazing idle sway, in radians, plus its cycle rate.
+@export var graze_idle_sway: float = 0.012
+@export var graze_idle_hz: float = 0.12
 ## Terrain height sampler: Callable(x: float, z: float) -> float, set by the vista.
 var height_sampler: Callable = Callable()
 ## (x, z, radius) circles the herd turns away from, e.g. the salt pan or the spawn shelf.
 var avoid_circles: PackedVector3Array = PackedVector3Array()
 
 ## One animal's wander state. The model faces -Z, so `heading` is the yaw that turns
-## that forward axis onto the walk direction.
+## that forward axis onto the travel direction.
 class Bison:
 	var node: Node3D
+	var model: Node3D
+	var legs: Array[Node3D] = []
+	var head: Node3D
+	var leg_rest: Vector4 = Vector4.ZERO
+	var head_rest: float = 0.0
 	var position: Vector2
 	var home: Vector2
 	var heading: float
@@ -75,21 +92,30 @@ class Bison:
 	var walk_phase: float = 0.0
 	var gait: float = 0.0
 	var nod_phase: float = 0.0
-	## Hip-pivoted leg nodes and the head, with their authored rest pitch.
-	var leg_fl: Node3D
-	var leg_fr: Node3D
-	var leg_bl: Node3D
-	var leg_br: Node3D
-	var head: Node3D
-	var leg_rest: Vector4 = Vector4.ZERO
-	var head_rest: float = 0.0
+	var sway_phase: float = 0.0
+	## Closed wander loop around `home`.
+	var loop_center: Vector2
+	var loop_radius: float = 10.0
+	var loop_speed: float = 0.08
+	var loop_phase: float = 0.0
+	var loop_wobble: float = 0.5
 
 var _animals: Array[Bison] = []
 var _rng := RandomNumberGenerator.new()
 var _ai_accum: float = 0.0
+var _walk_scene: PackedScene
+var _graze_scene: PackedScene
 
 func _ready() -> void:
 	_rng.seed = seed
+	_walk_scene = load(MODEL_WALK) as PackedScene
+	_graze_scene = load(MODEL_GRAZE) as PackedScene
+	if _walk_scene == null:
+		push_error("WoodBisonHerd: missing walk model %s" % MODEL_WALK)
+	if _graze_scene == null:
+		push_error("WoodBisonHerd: missing grazing model %s" % MODEL_GRAZE)
+	if _walk_scene == null or _graze_scene == null:
+		return
 	_spawn_herd()
 
 func _process(delta: float) -> void:
@@ -111,40 +137,72 @@ func _process(delta: float) -> void:
 			_graze(bison, step)
 
 func _spawn_herd() -> void:
-	var scene := load(MODEL_PATH) as PackedScene
-	if scene == null:
-		push_warning("WoodBisonHerd: missing model %s" % MODEL_PATH)
-		return
 	for index in herd_size:
-		var model := scene.instantiate() as Node3D
-		if model == null:
-			continue
+		var container := Node3D.new()
+		container.name = "WoodBison_%d" % index
 		var bison := Bison.new()
-		bison.node = model
+		bison.node = container
 		bison.home = _pick_spawn_point()
 		bison.position = bison.home
 		bison.heading = _rng.randf_range(0.0, TAU)
 		bison.target_heading = bison.heading
-		bison.state = GRAZING
-		bison.timer = _rng.randf_range(0.0, graze_duration.y)
+		# A natural mix: most animals are walking when the herd forms, the rest graze.
+		bison.state = GRAZING if _rng.randf() < 0.4 else WALKING
+		bison.timer = (
+			_rng.randf_range(graze_duration.x, graze_duration.y)
+			if bison.state == GRAZING
+			else _rng.randf_range(walk_duration.x, walk_duration.y)
+		)
 		bison.scale = _rng.randf_range(scale_range.x, scale_range.y)
 		bison.speed = walk_speed * _rng.randf_range(0.85, 1.15)
-		bison.leg_fl = _find_part(model, "Leg_FL")
-		bison.leg_fr = _find_part(model, "Leg_FR")
-		bison.leg_bl = _find_part(model, "Leg_BL")
-		bison.leg_br = _find_part(model, "Leg_BR")
-		bison.head = _find_part(model, "Head")
-		bison.leg_rest = Vector4(
-			_rest_pitch(bison.leg_fl),
-			_rest_pitch(bison.leg_fr),
-			_rest_pitch(bison.leg_bl),
-			_rest_pitch(bison.leg_br)
-		)
-		bison.head_rest = _rest_pitch(bison.head)
-		model.name = "WoodBison_%d" % index
-		model.transform = _pose(bison)
-		add_child(model)
+		bison.loop_center = bison.home
+		bison.loop_radius = _rng.randf_range(loop_radius_min, loop_radius_max)
+		bison.loop_speed = _rng.randf_range(loop_speed_min, loop_speed_max)
+		bison.loop_phase = _rng.randf_range(0.0, TAU)
+		bison.loop_wobble = _rng.randf_range(0.2, 1.0)
+		if not _bind_model(bison, _walk_scene if bison.state == WALKING else _graze_scene):
+			continue
+		container.transform = _pose(bison)
+		add_child(container)
 		_animals.append(bison)
+
+## Replaces the active model with the walk or grazing GLB, rebinds the hip/head
+## nodes and resets the gait so the new mesh starts in a clean pose.
+func _bind_model(bison: Bison, scene: PackedScene) -> bool:
+	if scene == null:
+		return false
+	var new_model := scene.instantiate() as Node3D
+	if new_model == null:
+		return false
+	new_model.name = "BisonModel"
+	if bison.model != null:
+		bison.node.remove_child(bison.model)
+		bison.model.free()
+	bison.model = new_model
+	bison.node.add_child(new_model)
+	_bind_parts(bison)
+	bison.gait = 0.0
+	bison.nod_phase = 0.0
+	bison.sway_phase = _rng.randf_range(0.0, TAU)
+	return true
+
+func _bind_parts(bison: Bison) -> void:
+	bison.legs.clear()
+	for part_name in ["Leg_FL", "Leg_FR", "Leg_BL", "Leg_BR"]:
+		var part := bison.model.find_child(part_name, true, false) as Node3D
+		bison.legs.append(part)
+		if part == null:
+			push_warning("WoodBisonHerd: %s has no %s node" % [MODEL_WALK, part_name])
+	bison.head = bison.model.find_child("Head", true, false) as Node3D
+	if bison.head == null:
+		push_warning("WoodBisonHerd: %s has no Head node" % MODEL_WALK)
+	bison.leg_rest = Vector4(
+		_rest_pitch(bison.legs[0]),
+		_rest_pitch(bison.legs[1]),
+		_rest_pitch(bison.legs[2]),
+		_rest_pitch(bison.legs[3])
+	)
+	bison.head_rest = _rest_pitch(bison.head)
 
 ## A walkable point in the spawn meadow, or the meadow centre when nothing passes.
 func _pick_spawn_point() -> Vector2:
@@ -160,18 +218,35 @@ func _enter_next_state(bison: Bison) -> void:
 	if bison.state == GRAZING:
 		bison.state = WALKING
 		bison.timer = _rng.randf_range(walk_duration.x, walk_duration.y)
-		# Head back towards the meadow once an animal has strayed from it.
-		var to_home := bison.home - bison.position
-		bison.target_heading = (
-			_heading_towards(to_home) if to_home.length() > roam_radius * 0.75
-			else _rng.randf_range(0.0, TAU)
+		# Start the closed loop at the animal's current angle around home.
+		bison.loop_center = bison.home
+		bison.loop_radius = _rng.randf_range(loop_radius_min, loop_radius_max)
+		bison.loop_speed = _rng.randf_range(loop_speed_min, loop_speed_max)
+		bison.loop_phase = atan2(
+			bison.position.y - bison.home.y, bison.position.x - bison.home.x
 		)
+		bison.loop_wobble = _rng.randf_range(0.2, 1.0)
+		bison.target_heading = bison.heading
+		_bind_model(bison, _walk_scene)
 	else:
 		bison.state = GRAZING
 		bison.timer = _rng.randf_range(graze_duration.x, graze_duration.y)
 		bison.target_heading = bison.heading
+		_bind_model(bison, _graze_scene)
 
+## Walking bison follow a slow, wobbling ellipse around home. The model's -Z axis is
+## turned onto the travel direction by `heading`; blocked steps wait and swing home.
 func _walk(bison: Bison, delta: float) -> void:
+	bison.loop_phase = fmod(bison.loop_phase + bison.loop_speed * delta, TAU)
+	var wobble := sin(bison.loop_phase * 1.7 + bison.loop_wobble) * loop_wander
+	var radius := bison.loop_radius * (1.0 + wobble * 0.25)
+	var target := Vector2(
+		bison.loop_center.x + cos(bison.loop_phase) * radius,
+		bison.loop_center.y + sin(bison.loop_phase) * radius * 0.72
+	)
+	var to_target := target - bison.position
+	if to_target.length() > 0.75:
+		bison.target_heading = _heading_towards(to_target.normalized())
 	bison.heading = _turn_towards(bison.heading, bison.target_heading, turn_rate * delta)
 	var step := bison.position + _planar(_forward(bison.heading)) * bison.speed * delta
 	if _is_walkable(step):
@@ -179,20 +254,17 @@ func _walk(bison: Bison, delta: float) -> void:
 		bison.travel_speed = bison.speed
 	else:
 		bison.travel_speed = 0.0
-		# Water, the salt sheet or the map edge: swing back towards the meadow.
-		bison.target_heading = _heading_towards(bison.home - bison.position)
+		# Water, the salt sheet or the map edge: swing back towards the loop.
+		bison.target_heading = _heading_towards(bison.loop_center - bison.position)
 
+## Grazing bison stay anchored: no positional drift, only the head scan and the
+## subtle body sway posed in `_animate`.
 func _graze(bison: Bison, delta: float) -> void:
-	# The slow graze drift keeps the legs still, so a paused animal only sways its head.
 	bison.travel_speed = 0.0
-	bison.heading = _turn_towards(bison.heading, bison.target_heading, turn_rate * 0.25 * delta)
-	var step := bison.position + _planar(_forward(bison.heading)) * graze_speed * delta
-	if _is_walkable(step):
-		bison.position = step
+	bison.heading = _turn_towards(bison.heading, bison.target_heading, turn_rate * 0.1 * delta)
 
-## Poses the diagonal leg gait and the subtle body bob every frame. Leg_FL/Leg_BR
-## swing together and Leg_FR/Leg_BL in opposition, and the stride rate follows the
-## ground speed each animal actually reached, so a blocked or grazing bison stands still.
+## Poses the diagonal leg gait, the grazing head nod/scan and the idle sway every
+## frame. Leg_FL/Leg_BR swing together and Leg_FR/Leg_BL in opposition.
 func _animate(delta: float) -> void:
 	for bison in _animals:
 		var stride_speed := clampf(bison.travel_speed, 0.0, walk_speed * 2.0)
@@ -202,15 +274,18 @@ func _animate(delta: float) -> void:
 			bison.walk_phase + TAU * stride_speed / maxf(stride_length, 0.1) * delta, TAU
 		)
 		bison.nod_phase = fmod(bison.nod_phase + TAU * graze_nod_hz * delta, TAU)
+		bison.sway_phase += delta
 		var speed_scale := clampf(stride_speed / maxf(walk_speed, 0.001), 0.0, 1.2)
 		var swing := sin(bison.walk_phase) * leg_swing_angle * bison.gait * speed_scale
-		_set_leg_pitch(bison.leg_fl, bison.leg_rest.x + swing)
-		_set_leg_pitch(bison.leg_fr, bison.leg_rest.y - swing)
-		_set_leg_pitch(bison.leg_bl, bison.leg_rest.z - swing)
-		_set_leg_pitch(bison.leg_br, bison.leg_rest.w + swing)
+		for i in bison.legs.size():
+			var sign := 1.0 if i % 2 == 0 else -1.0
+			_set_leg_pitch(bison.legs[i], bison.leg_rest[i] + swing * sign)
 		if bison.head != null:
-			var nod := sin(bison.nod_phase) * graze_nod_angle * (1.0 - bison.gait)
-			bison.head.rotation.x = bison.head_rest + nod
+			var is_grazing := 1.0 if bison.state == GRAZING else 0.0
+			var nod := sin(bison.nod_phase) * graze_nod_angle * is_grazing
+			var idle := sin(bison.sway_phase * TAU * graze_idle_hz) * graze_idle_sway * is_grazing
+			bison.head.rotation.x = bison.head_rest + nod + idle
+			bison.head.rotation.y = sin(bison.nod_phase * 0.5) * 0.06 * is_grazing
 		bison.node.transform = _pose(bison)
 
 func _set_leg_pitch(leg: Node3D, pitch: float) -> void:
@@ -218,20 +293,22 @@ func _set_leg_pitch(leg: Node3D, pitch: float) -> void:
 		leg.rotation.x = pitch
 
 ## Finds a named part of the imported model, warning when the model changes shape.
-func _find_part(model: Node3D, part_name: String) -> Node3D:
-	var part := model.find_child(part_name, true, false) as Node3D
-	if part == null:
-		push_warning("WoodBisonHerd: %s has no %s node" % [MODEL_PATH, part_name])
-	return part
-
 func _rest_pitch(node: Node3D) -> float:
 	return node.rotation.x if node != null else 0.0
 
 func _pose(bison: Bison) -> Transform3D:
-	var bison_basis := Basis(Vector3.UP, bison.heading).scaled(Vector3.ONE * bison.scale)
+	var basis := Basis(Vector3.UP, bison.heading)
+	if bison.state == GRAZING:
+		# A few degrees of lazy roll/yaw keeps a grazing animal from looking frozen.
+		var sway := sin(bison.sway_phase * TAU * graze_idle_hz) * graze_idle_sway
+		basis = basis * Basis(Vector3.RIGHT, sway) * Basis(Vector3.UP, sway * 0.4)
 	var ground := _ground(bison.position.x, bison.position.y)
-	var bob := sin(bison.walk_phase * 2.0) * body_bob * bison.gait * bison.scale
-	return Transform3D(bison_basis, Vector3(bison.position.x, ground - 0.03 + bob, bison.position.y))
+	var bob := 0.0
+	if bison.state == WALKING:
+		bob = sin(bison.walk_phase * 2.0) * body_bob * bison.gait * bison.scale
+	else:
+		bob = sin(bison.sway_phase * TAU * graze_idle_hz) * 0.004 * bison.scale
+	return Transform3D(basis, Vector3(bison.position.x, ground - foot_sink + bob, bison.position.y))
 
 func _is_walkable(point: Vector2) -> bool:
 	if point.length() > bounds_radius:

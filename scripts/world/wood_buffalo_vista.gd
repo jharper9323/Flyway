@@ -30,6 +30,14 @@ const MODEL_KARST: String = "res://assets/models/karst_sinkhole.glb"
 const MODEL_SALT_PLAINS: String = "res://assets/models/salt_plains.glb"
 const MODEL_DELTA_TOWER: String = "res://assets/models/delta_tower.glb"
 const MODEL_BEAVER_DAM: String = "res://assets/models/beaver_dam.glb"
+const MODEL_SALT_MOUND_PERCH: String = "res://assets/models/wb_salt_mound_perch.glb"
+const MODEL_KARST_LEDGE: String = "res://assets/models/wb_karst_limestone_ledge.glb"
+const MODEL_BISON_BLIND: String = "res://assets/models/wb_bison_blind.glb"
+const MODEL_FALLEN_LOG_PERCH: String = "res://assets/models/wb_perch_fallen_log.glb"
+const MODEL_BEAVER_LODGE: String = "res://assets/models/wb_beaver_lodge.glb"
+const MODEL_FLOODED_STUMP: String = "res://assets/models/wb_flooded_stump.glb"
+const THERMAL_SCENE_PATH: String = "res://scenes/world/thermal_column.tscn"
+const WIND_CURRENT_SCENE_PATH: String = "res://scenes/world/wind_current.tscn"
 ## Lone companion birds the player can recruit into a trailing flock (Lost Flock bonus).
 const COMPANION_SCENE_PATH: String = "res://scenes/world/companion_bird.tscn"
 
@@ -95,6 +103,9 @@ class Landmark:
 	var pit_depth: float = 0.0
 	## Solid landmarks get a box collider so the bird cannot fly through them.
 	var solid: bool
+	## Dressing props still use pads/keepouts but must not fire a discovery, so the
+	## HUD's six unique discoveries stay stable.
+	var discoverable: bool = true
 	## Layer for the solid body; 0 means no collider.
 	var collision_layer: int = 0
 	## Terrain height of the pad, sampled once the vista is configured.
@@ -262,6 +273,57 @@ const STONY_GRASS: Color = Color(0.36, 0.36, 0.30)
 ## Extra pad width around a landmark whose pad is sized from its model footprint.
 @export var landmark_pad_margin: float = 1.5
 
+@export_group("Sub-Zones")
+## Six non-discoverable dressing props anchor the five sightline sub-zones around
+## the delta tower. They still flatten their pads and keep trees/herds clear, but
+## they never emit a discovery, so the HUD's six unique discoveries stay stable.
+## Salt Plains Wind Corridor (west): a perch on the salt crust.
+@export var salt_perch_position: Vector2 = Vector2(-62.0, 10.0)
+@export var salt_perch_scale: float = 1.0
+@export var salt_perch_yaw_deg: float = -20.0
+## Karst Sinkhole & Pine Lake Cliffs (north): a limestone ledge on the rim.
+@export var karst_ledge_position: Vector2 = Vector2(60.0, -50.0)
+@export var karst_ledge_scale: float = 1.15
+@export var karst_ledge_yaw_deg: float = 35.0
+## Wood Bison Meadow (east): a blind and a fallen-log perch for the herd.
+@export var bison_blind_position: Vector2 = Vector2(50.0, -50.0)
+@export var bison_blind_scale: float = 1.1
+@export var bison_blind_yaw_deg: float = 150.0
+@export var fallen_log_position: Vector2 = Vector2(58.0, -60.0)
+@export var fallen_log_scale: float = 1.2
+@export var fallen_log_yaw_deg: float = 60.0
+## World's Largest Beaver Dam & Stepped Ponds (south-central): a lodge and a
+## flooded stump inside the terraced ponds, with a southern overlook.
+@export var beaver_lodge_position: Vector2 = Vector2(-22.0, 94.0)
+@export var beaver_lodge_scale: float = 1.1
+@export var beaver_lodge_yaw_deg: float = 0.0
+@export var flooded_stump_position: Vector2 = Vector2(2.0, 98.0)
+@export var flooded_stump_scale: float = 1.0
+## Four stepped pond basins in the beaver-dam marsh: (x, z, outer radius, depth).
+@export var stepped_ponds: PackedVector4Array = PackedVector4Array([
+	Vector4(-10.0, 93.0, 7.0, 1.4),
+	Vector4(2.0, 98.0, 8.0, 1.8),
+	Vector4(-6.0, 105.0, 6.0, 1.2),
+	Vector4(2.0, 106.0, 5.0, 1.6),
+])
+## Salt corridor thermals and the tall karst thermal.
+@export var salt_thermal_positions: PackedVector2Array = PackedVector2Array([
+	Vector2(-80.0, -14.0),
+	Vector2(-90.0, 2.0),
+	Vector2(-80.0, 18.0),
+])
+@export var salt_thermal_strength: float = 12.0
+@export var salt_thermal_stamina: float = 30.0
+@export var karst_thermal_position: Vector2 = Vector2(58.0, -52.0)
+@export var karst_thermal_strength: float = 20.0
+@export var karst_thermal_stamina: float = 50.0
+## Tailwind currents in the salt corridor: (x, z, direction_x, direction_z).
+@export var wind_current_specs: PackedVector4Array = PackedVector4Array([
+	Vector4(-70.0, -4.0, 1.0, 0.18),
+	Vector4(-74.0, 16.0, 1.0, -0.12),
+])
+@export var wind_current_speed: float = 16.0
+
 @export_group("Wood Bison Herds")
 ## Three herds: the main one on the salt plains' western grassy edge, one in the
 ## central-north boreal meadow by the river bend, and a smaller one on the
@@ -319,6 +381,12 @@ var _landmark_pits: PackedVector4Array = PackedVector4Array()
 var _landmark_pit_falloffs: PackedFloat32Array = PackedFloat32Array()
 ## (x, z, radius) of every water-plane hole, so a dry pit is not flooded.
 var _water_holes: PackedVector3Array = PackedVector3Array()
+## Stepped pond basins: (x, z, radius, floor height) and their blend widths.
+var _pond_pits: PackedVector4Array = PackedVector4Array()
+var _pond_pit_falloffs: PackedFloat32Array = PackedFloat32Array()
+## Dry benches stepping up around each basin: (x, z, radius, height).
+var _pond_rims: PackedVector4Array = PackedVector4Array()
+var _pond_rim_falloffs: PackedFloat32Array = PackedFloat32Array()
 ## Lowest terrain height the mesh may reach, lowered for any deep cut-out.
 var _terrain_floor: float = 0.0
 var _discovered: Dictionary = {}
@@ -329,11 +397,14 @@ func _ready() -> void:
 	_terrain_floor = water_level - 1.6
 	_configure_noise()
 	_configure_landmarks()
+	_build_terraced_ponds()
 	_create_golden_hour_camera()
 	_create_perches()
 	_create_viewpoints()
 	_build_terrain()
 	_build_water()
+	_build_southern_apron()
+	_place_southern_dressing()
 	_populate()
 
 func _configure_noise() -> void:
@@ -381,6 +452,39 @@ func _configure_landmarks() -> void:
 	beaver_dam.pad_fixed = true
 	beaver_dam.tree_clearance = 4.0
 	_landmarks = [park_sign, karst, salt_plains, delta_tower, beaver_dam]
+
+	# The six sub-zone props are dressing, not sightseeing targets: they flatten
+	# pads and keep trees/herds clear, but never emit a discovery.
+	_landmarks.append(_make_subzone_prop(
+		"Salt Mound Perch", "SaltMoundPerch", MODEL_SALT_MOUND_PERCH,
+		salt_perch_position, salt_perch_yaw_deg, salt_perch_scale,
+		3.0, 0.16, 5.0, 0.0, false, true
+	))
+	_landmarks.append(_make_subzone_prop(
+		"Karst Limestone Ledge", "KarstLimestoneLedge", MODEL_KARST_LEDGE,
+		karst_ledge_position, karst_ledge_yaw_deg, karst_ledge_scale,
+		4.0, 0.10, 8.0, 0.0, false, true
+	))
+	_landmarks.append(_make_subzone_prop(
+		"Bison Blind", "BisonBlind", MODEL_BISON_BLIND,
+		bison_blind_position, bison_blind_yaw_deg, bison_blind_scale,
+		4.0, 0.10, 8.0, 20.0, false, true
+	))
+	_landmarks.append(_make_subzone_prop(
+		"Fallen Log Perch", "FallenLogPerch", MODEL_FALLEN_LOG_PERCH,
+		fallen_log_position, fallen_log_yaw_deg, fallen_log_scale,
+		3.5, 0.10, 6.0, 12.0, false, true
+	))
+	_landmarks.append(_make_subzone_prop(
+		"Beaver Lodge", "BeaverLodge", MODEL_BEAVER_LODGE,
+		beaver_lodge_position, beaver_lodge_yaw_deg, beaver_lodge_scale,
+		4.0, 0.14, 4.0, 8.0, false, true
+	))
+	_landmarks.append(_make_subzone_prop(
+		"Flooded Stump", "FloodedStump", MODEL_FLOODED_STUMP,
+		flooded_stump_position, 0.0, flooded_stump_scale,
+		0.0, 0.03, 0.0, 3.0, true, false
+	))
 
 	for landmark in _landmarks:
 		if landmark.pad_radius <= 0.0 or landmark.node_name == "BeaverDam":
@@ -471,6 +575,33 @@ func _make_landmark(
 	landmark.solid = solid
 	return landmark
 
+## Dressing prop variant of `_make_landmark`: same placement and keepouts, but it
+## never fires a discovery and can be pinned to the water line instead of ground.
+func _make_subzone_prop(
+	display_name: String,
+	node_name: String,
+	model_path: String,
+	prop_position: Vector2,
+	yaw_deg: float,
+	prop_scale: float,
+	pad_radius: float,
+	pad_above_water: float,
+	tree_clearance: float,
+	bison_avoid_radius: float,
+	pad_fixed: bool,
+	flatten: bool
+) -> Landmark:
+	var landmark := _make_landmark(
+		display_name, node_name, model_path, prop_position, yaw_deg, prop_scale,
+		pad_radius, pad_above_water, false
+	)
+	landmark.discoverable = false
+	landmark.tree_clearance = tree_clearance
+	landmark.bison_avoid_radius = bison_avoid_radius
+	landmark.pad_fixed = pad_fixed
+	landmark.flatten = flatten
+	return landmark
+
 ## Terrain height at a world XZ, shared by the mesh, the collider and prop placement.
 func _height_at(x: float, z: float) -> float:
 	var ridge := _ridge_sample(x, z)
@@ -504,6 +635,26 @@ func _height_at(x: float, z: float) -> float:
 		)
 		if pit_blend > 0.0:
 			height = lerpf(height, pit.w, pit_blend)
+
+	# Stepped pond basins cut after the landmark pads, then dry benches step back
+	# up around the rim so the pit reads as a terraced floodplain, not a hole.
+	for i in _pond_pits.size():
+		var pond_pit := _pond_pits[i]
+		var pond_pit_blend := 1.0 - smoothstep(
+			pond_pit.z,
+			pond_pit.z + _pond_pit_falloffs[i],
+			(Vector2(x, z) - Vector2(pond_pit.x, pond_pit.y)).length()
+		)
+		if pond_pit_blend > 0.0:
+			height = lerpf(height, pond_pit.w, pond_pit_blend)
+	for i in _pond_rims.size():
+		var pond_rim := _pond_rims[i]
+		var pond_rim_blend := 1.0 - smoothstep(
+			pond_rim.z,
+			pond_rim.z + _pond_rim_falloffs[i],
+			(Vector2(x, z) - Vector2(pond_rim.x, pond_rim.y)).length()
+		)
+		height = lerpf(height, pond_rim.w, pond_rim_blend)
 
 	return clampf(height, _terrain_floor, max_terrain_height)
 
@@ -695,6 +846,173 @@ func _water_cell_holed(x0: float, z0: float, step: float) -> bool:
 			return true
 	return false
 
+## Builds the four stepped pond basins in the beaver-dam marsh. Each basin is a
+## terrain pit with three dry benches outside it and a shader disc at the water
+## line, so the southern marsh reads as terraced floodplain. The pits and holes
+## are recorded before the terrain/water meshes are built; the discs are added now.
+func _build_terraced_ponds() -> void:
+	for pond in stepped_ponds:
+		var center := Vector2(pond.x, pond.y)
+		var radius := pond.z
+		var floor := water_level - pond.w
+		_pond_pits.append(Vector4(center.x, center.y, radius, floor))
+		_pond_pit_falloffs.append(radius * 0.5)
+		# The big water plane is holed under the disc; the disc is the visible water.
+		_water_holes.append(Vector3(center.x, center.y, radius * 1.02))
+		# Benches step up away from the water: 0.05, 0.15, 0.27 m above the line.
+		var bench_offsets := [1.0, 2.8, 4.8]
+		var bench_heights := [0.05, 0.15, 0.27]
+		for i in bench_offsets.size():
+			_pond_rims.append(Vector4(
+				center.x, center.y, radius + bench_offsets[i],
+				water_level + bench_heights[i]
+			))
+			_pond_rim_falloffs.append(1.8)
+		_add_pond_water(center, radius * 1.02, water_level + 0.01)
+
+## Flat shader disc covering one pond basin at the water line.
+func _add_pond_water(center: Vector2, radius: float, height: float) -> void:
+	var shader := load("res://shaders/stylized_water.gdshader") as Shader
+	if shader == null:
+		return
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("shallow_color", water_tint)
+	material.set_shader_parameter("deep_color", water_tint.darkened(0.45))
+	material.set_shader_parameter("edge_fade_distance", 2.5)
+	material.set_shader_parameter("foam_width", 0.4)
+	var disc := CylinderMesh.new()
+	disc.top_radius = radius
+	disc.bottom_radius = radius
+	disc.height = 0.08
+	disc.radial_segments = 48
+	var water := MeshInstance3D.new()
+	water.name = "PondWater"
+	water.mesh = disc
+	water.material_override = material
+	water.position = Vector3(center.x, height - 0.03, center.y)
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)
+
+## Covers the boxy southern terrain border with a low, fog-blended apron that
+## rises from the marsh and fades into the existing horizon haze. The collision
+## box keeps the player behind the same hidden edge.
+func _build_southern_apron() -> void:
+	var start_z := 114.0
+	var end_z := 190.0
+	var x_half := 165.0
+	var step := 10.0
+	var cols := int(x_half * 2.0 / step) + 1
+	var rows := int((end_z - start_z) / step) + 1
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in rows - 1:
+		var z0 := start_z + r * step
+		var z1 := start_z + (r + 1) * step
+		var h0 := _apron_height(z0)
+		var h1 := _apron_height(z1)
+		for c in cols - 1:
+			var x0 := -x_half + c * step
+			var x1 := -x_half + (c + 1) * step
+			var colour0 := _apron_colour(x0, z0, h0)
+			var colour1 := _apron_colour(x1, z0, h0)
+			var colour2 := _apron_colour(x1, z1, h1)
+			var colour3 := _apron_colour(x0, z1, h1)
+			# Triangle (x0,z0), (x1,z0), (x1,z1)
+			var normal := (Vector3(x1, h0, z0) - Vector3(x0, h0, z0)).cross(Vector3(x1, h1, z1) - Vector3(x0, h0, z0))
+			if normal.y < 0.0:
+				normal = -normal
+			surface.set_normal(normal)
+			surface.set_color(colour0)
+			surface.add_vertex(Vector3(x0, h0, z0))
+			surface.set_color(colour1)
+			surface.add_vertex(Vector3(x1, h0, z0))
+			surface.set_color(colour2)
+			surface.add_vertex(Vector3(x1, h1, z1))
+			# Triangle (x0,z0), (x1,z1), (x0,z1)
+			normal = (Vector3(x1, h1, z1) - Vector3(x0, h0, z0)).cross(Vector3(x0, h1, z1) - Vector3(x0, h0, z0))
+			if normal.y < 0.0:
+				normal = -normal
+			surface.set_normal(normal)
+			surface.set_color(colour0)
+			surface.add_vertex(Vector3(x0, h0, z0))
+			surface.set_color(colour2)
+			surface.add_vertex(Vector3(x1, h1, z1))
+			surface.set_color(colour3)
+			surface.add_vertex(Vector3(x0, h1, z1))
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.roughness = 1.0
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var apron := MeshInstance3D.new()
+	apron.name = "SouthernApron"
+	apron.mesh = surface.commit()
+	apron.material_override = material
+	apron.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(apron)
+
+	# A low invisible wall keeps the player from flying out of the hidden edge.
+	var body := StaticBody3D.new()
+	body.name = "SouthernApronBody"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	add_child(body)
+	var box := BoxShape3D.new()
+	box.size = Vector3(x_half * 2.0, 8.0, end_z - start_z + 4.0)
+	var shape := CollisionShape3D.new()
+	shape.shape = box
+	shape.position = Vector3(0.0, 4.0, start_z + (end_z - start_z) * 0.5)
+	body.add_child(shape)
+
+func _apron_height(z: float) -> float:
+	var t := clampf((z - 114.0) / (190.0 - 114.0), 0.0, 1.0)
+	return lerpf(0.35, 7.0, smoothstep(0.0, 0.55, t)) + sin(t * PI) * 1.2
+
+func _apron_colour(x: float, z: float, height: float) -> Color:
+	var t := clampf((z - 114.0) / (190.0 - 114.0), 0.0, 1.0)
+	var fog_t := smoothstep(0.35, 0.85, t)
+	var colour := MUD_DEEP.lerp(Color(0.72, 0.77, 0.82, 1.0), fog_t)
+	if height > water_level + 0.4:
+		colour = colour.lerp(DRY_GRASS, clampf((height - water_level - 0.4) / 3.0, 0.0, 1.0) * 0.5)
+	var facet := fmod(absf(sin(x * 0.7 + z * 1.3) * 43758.5453), 1.0)
+	return colour.lightened((facet - 0.5) * 0.06)
+
+## Reeds and a few flooded stumps along the hidden southern edge, so the apron
+## base reads as marsh rather than a mesh seam.
+func _place_southern_dressing() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = scatter_seed + 77
+	var candidates: Array[Transform3D] = []
+	for i in 110:
+		var x := rng.randf_range(-115.0, 115.0)
+		var z := rng.randf_range(112.0, 124.0)
+		var ground := _height_at(x, z)
+		if z > 114.0:
+			ground = _apron_height(z)
+		if ground < water_level - 0.6 or ground > water_level + 1.4:
+			continue
+		if _landmark_clearance_at(x, z) < landmark_clearance:
+			continue
+		var scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
+		var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * scale)
+		candidates.append(Transform3D(basis, Vector3(x, ground - 0.05, z)))
+	_add_multimesh("SouthernReeds", MODEL_CATTAILS, candidates, false)
+
+	for i in 4:
+		var stump := _instantiate_model(MODEL_FLOODED_STUMP)
+		if stump == null:
+			continue
+		stump.name = "SouthernFloodedStump%d" % i
+		var x := rng.randf_range(-100.0, 100.0)
+		var z := rng.randf_range(116.0, 124.0)
+		var scale := rng.randf_range(0.8, 1.2)
+		stump.transform = Transform3D(
+			Basis(Vector3.UP, rng.randf_range(0.0, TAU)).scaled(Vector3.ONE * scale),
+			Vector3(x, _apron_height(z) - 0.15, z)
+		)
+		add_child(stump)
+
 func _populate() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = scatter_seed
@@ -706,6 +1024,7 @@ func _populate() -> void:
 	_place_landmarks()
 	_place_beaver_dam_cattails(rng)
 	_place_bison_herds()
+	_place_subzone_flows()
 	_place_companion_birds()
 	_place_rare_collectibles()
 	_place_forage_pickups()
@@ -1089,6 +1408,18 @@ func _create_viewpoints() -> void:
 			Vector3(dam.position.x, dam.pad_height + 1.0, dam.position.y)
 		)
 
+# South along the stepped ponds to the hidden horizon: a low cairn on the
+	# apron edge, looking out over the terraced water.
+	var overlook_spot := Vector2(-18.0, 110.0)
+	_add_viewpoint(
+		"Southern Pond Overlook",
+		_viewpoint_on_ground("Southern Pond Overlook", overlook_spot),
+		deg_to_rad(180.0),
+		16.0,
+		dam,
+		Vector3(-8.0, water_level + 3.0, 150.0)
+	)
+
 ## A viewpoint perch that also owns a Golden Hour postcard. It joins the same
 ## "perch_points" group as the plain perches, so E still snaps the bird onto it.
 func _add_viewpoint(
@@ -1329,9 +1660,10 @@ func _place_landmark(landmark: Landmark) -> void:
 	root.add_child(model)
 	add_child(root)
 
-	if landmark.solid:
+	if landmark.solid and landmark.discoverable:
 		_add_landmark_collision(landmark, model, landmark_basis, ground, landmark.collision_layer)
-	_add_landmark_discovery(landmark, ground)
+	if landmark.discoverable:
+		_add_landmark_discovery(landmark, ground)
 
 ## Solid landmarks get one box around the model's bounds, in world space, so the
 ## bird bumps into the sign and tower instead of flying through them.
@@ -1476,6 +1808,48 @@ func _place_bison_herds() -> void:
 			volume,
 			"WoodBisonHerd%d" % (index + 1)
 		)
+
+## Thermal columns and tailwind currents for the sightline sub-zones. The salt
+## corridor gets three updrafts plus two eastward pushes; the karst gets one tall
+## central lift. They are the same Area3D volumes used by the test scene.
+func _place_subzone_flows() -> void:
+	for index in salt_thermal_positions.size():
+		var spot := salt_thermal_positions[index]
+		_add_thermal(spot, salt_thermal_strength, salt_thermal_stamina, "SaltThermal%d" % (index + 1))
+	_add_thermal(karst_thermal_position, karst_thermal_strength, karst_thermal_stamina, "KarstThermal")
+	for spec in wind_current_specs:
+		var wind := Vector3(spec.z, 0.0, spec.w).normalized()
+		_add_wind_current(Vector2(spec.x, spec.y), wind, wind_current_speed)
+
+func _add_thermal(spot: Vector2, strength: float, stamina: float, thermal_id: String) -> void:
+	var scene := load(THERMAL_SCENE_PATH) as PackedScene
+	if scene == null:
+		push_warning("WoodBuffaloVista: missing thermal scene %s" % THERMAL_SCENE_PATH)
+		return
+	var thermal := scene.instantiate() as Area3D
+	if thermal == null:
+		return
+	thermal.thermal_id = thermal_id
+	# The column shape is centred on the root, so sit it on the ground plus half
+	# its height to span the air above the marsh.
+	thermal.position = Vector3(spot.x, _height_at(spot.x, spot.y) + 6.0, spot.y)
+	thermal.strength = strength
+	thermal.stamina_refill = stamina
+	add_child(thermal)
+
+func _add_wind_current(spot: Vector2, wind: Vector3, speed: float) -> void:
+	var scene := load(WIND_CURRENT_SCENE_PATH) as PackedScene
+	if scene == null:
+		push_warning("WoodBuffaloVista: missing wind scene %s" % WIND_CURRENT_SCENE_PATH)
+		return
+	var current := scene.instantiate() as Area3D
+	if current == null:
+		return
+	current.wind_direction = wind
+	current.boost_speed = speed
+	current.stamina_drain_multiplier = 0.35
+	current.position = Vector3(spot.x, _height_at(spot.x, spot.y) + 6.0, spot.y)
+	add_child(current)
 
 ## Places three lone companion birds at quiet corners of the park for the Lost
 ## Flock bonus: the Salt Plains edge, the Karst Sinkhole rim and the Beaver Dam
