@@ -681,12 +681,12 @@ func _measure(root: Node3D) -> AABB:
 	return bounds
 
 func _merge_bounds(node: Node3D, xform: Transform3D, boxes: Array[AABB]) -> void:
-	var transform := xform * node.transform
+	var child_xform := xform * node.transform
 	if node is MeshInstance3D and node.mesh != null:
-		boxes.append(transform * node.get_aabb())
+		boxes.append(child_xform * node.get_aabb())
 	for child in node.get_children():
 		if child is Node3D:
-			_merge_bounds(child, transform, boxes)
+			_merge_bounds(child, child_xform, boxes)
 
 ## Finds the wing nodes of the current model so they can be flapped.
 func _collect_wings(root: Node3D) -> void:

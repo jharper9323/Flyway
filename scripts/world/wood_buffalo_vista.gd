@@ -452,9 +452,9 @@ func _make_landmark(
 	display_name: String,
 	node_name: String,
 	model_path: String,
-	position: Vector2,
+	landmark_pos: Vector2,
 	yaw_deg: float,
-	scale: float,
+	landmark_scale: float,
 	pad_radius: float,
 	pad_above_water: float,
 	solid: bool
@@ -463,9 +463,9 @@ func _make_landmark(
 	landmark.display_name = display_name
 	landmark.node_name = node_name
 	landmark.model_path = model_path
-	landmark.position = position
+	landmark.position = landmark_pos
 	landmark.yaw_deg = yaw_deg
-	landmark.scale = scale
+	landmark.scale = landmark_scale
 	landmark.pad_radius = pad_radius
 	landmark.pad_above_water = pad_above_water
 	landmark.solid = solid
@@ -713,12 +713,12 @@ func _populate() -> void:
 func _place_trees() -> void:
 	var spruce: Array[Transform3D] = []
 	var tamarack: Array[Transform3D] = []
-	for transform in tree_slots():
-		var origin := transform.origin
+	for tree_transform in tree_slots():
+		var origin := tree_transform.origin
 		if _species.get_noise_2d(origin.x, origin.z) > 0.0:
-			tamarack.append(transform)
+			tamarack.append(tree_transform)
 		else:
-			spruce.append(transform)
+			spruce.append(tree_transform)
 
 	_add_multimesh("SpruceTrees", MODEL_SPRUCE, spruce, true)
 	_add_multimesh("TamarackTrees", MODEL_TAMARACK, tamarack, true)
@@ -838,13 +838,13 @@ func _tree_ground(px: float, pz: float, min_dryness: float) -> float:
 	return height
 
 func _tree_transform(px: float, pz: float, ground: float, rng: RandomNumberGenerator) -> Transform3D:
-	var scale := rng.randf_range(tree_scale.x, tree_scale.y)
-	var basis := Basis.from_euler(Vector3(
+	var tree_mesh_scale := rng.randf_range(tree_scale.x, tree_scale.y)
+	var tree_basis := Basis.from_euler(Vector3(
 		rng.randf_range(-0.05, 0.05),
 		rng.randf_range(0.0, TAU),
 		rng.randf_range(-0.05, 0.05)
-	)).scaled(Vector3.ONE * scale)
-	return Transform3D(basis, Vector3(px, ground - 0.12, pz))
+	)).scaled(Vector3.ONE * tree_mesh_scale)
+	return Transform3D(tree_basis, Vector3(px, ground - 0.12, pz))
 
 ## Distance to the nearest bison meadow edge; trees stay out of the grazing lanes.
 func _bison_lane_clearance_at(x: float, z: float) -> float:
@@ -873,9 +873,9 @@ func _place_cattails(rng: RandomNumberGenerator) -> void:
 				continue
 			if _landmark_clearance_at(px, pz) < landmark_clearance:
 				continue
-			var scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
-			var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * scale)
-			candidates.append(Transform3D(basis, Vector3(px, height - 0.05, pz)))
+			var cattail_mesh_scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
+			var cattail_basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * cattail_mesh_scale)
+			candidates.append(Transform3D(cattail_basis, Vector3(px, height - 0.05, pz)))
 		x += cattail_spacing
 
 	_add_multimesh("Cattails", MODEL_CATTAILS, _thin(candidates, max_cattails, rng), false)
@@ -899,13 +899,13 @@ func _place_rocks(rng: RandomNumberGenerator) -> void:
 				continue
 			if _landmark_clearance_at(px, pz) < landmark_clearance:
 				continue
-			var scale := rng.randf_range(rock_scale.x, rock_scale.y)
-			var basis := Basis.from_euler(Vector3(
+			var rock_mesh_scale := rng.randf_range(rock_scale.x, rock_scale.y)
+			var rock_basis := Basis.from_euler(Vector3(
 				rng.randf_range(-0.08, 0.08),
 				rng.randf_range(0.0, TAU),
 				rng.randf_range(-0.08, 0.08)
-			)).scaled(Vector3.ONE * scale)
-			candidates.append(Transform3D(basis, Vector3(px, height - 0.18, pz)))
+			)).scaled(Vector3.ONE * rock_mesh_scale)
+			candidates.append(Transform3D(rock_basis, Vector3(px, height - 0.18, pz)))
 		x += rock_spacing
 
 	_add_multimesh("MarshRocks", MODEL_ROCK, _thin(candidates, max_rocks, rng), true)
@@ -930,13 +930,13 @@ func _place_driftwood(rng: RandomNumberGenerator) -> void:
 				continue
 			if _landmark_clearance_at(px, pz) < landmark_clearance:
 				continue
-			var scale := rng.randf_range(driftwood_scale.x, driftwood_scale.y)
+			var driftwood_mesh_scale := rng.randf_range(driftwood_scale.x, driftwood_scale.y)
 			# The log is authored lying along X; yaw it and roll it slightly so
 			# washed-up logs do not all sit the same way.
 			var yaw := Basis(Vector3.UP, rng.randf_range(0.0, TAU))
 			var roll := Basis(Vector3.RIGHT, rng.randf_range(-0.25, 0.25))
-			var basis := (yaw * roll).scaled(Vector3.ONE * scale)
-			candidates.append(Transform3D(basis, Vector3(px, height + 0.26 * scale, pz)))
+			var driftwood_basis := (yaw * roll).scaled(Vector3.ONE * driftwood_mesh_scale)
+			candidates.append(Transform3D(driftwood_basis, Vector3(px, height + 0.26 * driftwood_mesh_scale, pz)))
 		x += driftwood_spacing
 
 	_add_multimesh("Driftwood", MODEL_DRIFTWOOD, _thin(candidates, max_driftwood, rng), true)
@@ -1003,22 +1003,22 @@ func _create_perches() -> void:
 			delta,
 			Vector3(delta.position.x, delta.pad_height, delta.position.y)
 		)
-	var sign := _landmark_named("ParkSign")
-	if sign != null:
+	var sign_marker := _landmark_named("ParkSign")
+	if sign_marker != null:
 		# The crossbeam runs along the sign's local X, so turn the bird 90 degrees
 		# to face along the beam when it perches.
-		var surface_y := sign.pad_height - LANDMARK_GROUND_SINK + 2.02 * sign.scale + 0.02
+		var surface_y := sign_marker.pad_height - LANDMARK_GROUND_SINK + 2.02 * sign_marker.scale + 0.02
 		_add_perch(
 			"Park Sign",
-			Vector3(sign.position.x, surface_y, sign.position.y),
-			deg_to_rad(sign.yaw_deg + 90.0),
+			Vector3(sign_marker.position.x, surface_y, sign_marker.position.y),
+			deg_to_rad(sign_marker.yaw_deg + 90.0),
 			16.0,
 			2.6
 		)
 
 func _add_perch(
 	display_name: String,
-	position: Vector3,
+	perch_pos: Vector3,
 	yaw_rad: float,
 	prompt_radius: float,
 	stamina_multiplier: float
@@ -1026,7 +1026,7 @@ func _add_perch(
 	var perch := PerchPoint.new()
 	perch.name = "Perch_%s" % display_name.replace(" ", "_")
 	perch.display_name = display_name
-	perch.position = position
+	perch.position = perch_pos
 	perch.rotation.y = yaw_rad
 	perch.prompt_radius = prompt_radius
 	perch.stamina_regen_multiplier = stamina_multiplier
@@ -1214,10 +1214,10 @@ func _place_rare_collectibles() -> void:
 			Vector3(spot.x, _ground_or_water(spot, 0.10), spot.y),
 			RareCollectible.MeshKind.FEATHER
 		)
-	var sign := _landmark_named("ParkSign")
-	if sign != null:
+	var sign_marker := _landmark_named("ParkSign")
+	if sign_marker != null:
 		# Behind the entrance sign, where a arriving bird would not look first.
-		var spot := sign.position + Vector2(-3.2, 2.8)
+		var spot := sign_marker.position + Vector2(-3.2, 2.8)
 		_add_rare_collectible(
 			"trailhead_pebble", "Trailhead Pebble",
 			Vector3(spot.x, _ground_or_water(spot, 0.10) + 0.15, spot.y),
@@ -1227,7 +1227,7 @@ func _place_rare_collectibles() -> void:
 func _add_rare_collectible(
 	collectible_id: String,
 	display_name: String,
-	position: Vector3,
+	collectible_pos: Vector3,
 	kind: RareCollectible.MeshKind
 ) -> void:
 	var collectible := RareCollectible.new()
@@ -1236,7 +1236,7 @@ func _add_rare_collectible(
 	collectible.display_name = display_name
 	collectible.mesh_kind = kind
 	collectible.pickup_radius = rare_pickup_radius
-	collectible.position = position
+	collectible.position = collectible_pos
 	add_child(collectible)
 
 ## Twelve shoreline forage pickups across the stopover's real habitats:
@@ -1302,7 +1302,7 @@ func _add_forage_pickup(pickup_id: String, display_name: String, kind: int, spot
 	pickup.name = "Forage_%s" % pickup_id
 	pickup.pickup_id = pickup_id
 	pickup.display_name = display_name
-	pickup.kind = kind
+	pickup.kind = kind as ForagePickup.Kind
 	pickup.pickup_radius = forage_pickup_radius
 	pickup.position = Vector3(point.x, height, point.y)
 	add_child(pickup)
@@ -1320,17 +1320,17 @@ func _place_landmark(landmark: Landmark) -> void:
 	# The pad is flat at the height sampled before any pad or cut-out was applied, so
 	# the model sits on its clearing rather than on the floor of a sunken pit.
 	var ground := landmark.pad_height
-	var basis := Basis(Vector3.UP, deg_to_rad(landmark.yaw_deg)).scaled(Vector3.ONE * landmark.scale)
+	var landmark_basis := Basis(Vector3.UP, deg_to_rad(landmark.yaw_deg)).scaled(Vector3.ONE * landmark.scale)
 
 	var root := Node3D.new()
 	root.name = landmark.node_name
-	root.transform = Transform3D(basis, Vector3(landmark.position.x, ground - LANDMARK_GROUND_SINK, landmark.position.y))
+	root.transform = Transform3D(landmark_basis, Vector3(landmark.position.x, ground - LANDMARK_GROUND_SINK, landmark.position.y))
 	model.name = "Model"
 	root.add_child(model)
 	add_child(root)
 
 	if landmark.solid:
-		_add_landmark_collision(landmark, model, basis, ground, landmark.collision_layer)
+		_add_landmark_collision(landmark, model, landmark_basis, ground, landmark.collision_layer)
 	_add_landmark_discovery(landmark, ground)
 
 ## Solid landmarks get one box around the model's bounds, in world space, so the
@@ -1338,7 +1338,7 @@ func _place_landmark(landmark: Landmark) -> void:
 func _add_landmark_collision(
 	landmark: Landmark,
 	model: Node3D,
-	basis: Basis,
+	landmark_basis: Basis,
 	ground: float,
 	collision_layer: int
 ) -> void:
@@ -1360,7 +1360,7 @@ func _add_landmark_collision(
 	body.transform = Transform3D(
 		Basis(Vector3.UP, deg_to_rad(landmark.yaw_deg)),
 		Vector3(landmark.position.x, ground - LANDMARK_GROUND_SINK + centre.y * landmark.scale, landmark.position.y)
-			+ basis * Vector3(centre.x, 0.0, centre.z)
+			+ landmark_basis * Vector3(centre.x, 0.0, centre.z)
 	)
 	add_child(body)
 
@@ -1435,9 +1435,9 @@ func _place_beaver_dam_cattails(rng: RandomNumberGenerator) -> void:
 			continue
 		if _landmark_clearance_at(px, pz, "BeaverDam") < landmark_clearance:
 			continue
-		var scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
-		var basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * scale)
-		candidates.append(Transform3D(basis, Vector3(px, height - 0.05, pz)))
+		var cattail_mesh_scale := rng.randf_range(cattail_scale.x, cattail_scale.y)
+		var cattail_basis := Basis.from_euler(Vector3(0.0, rng.randf_range(0.0, TAU), 0.0)).scaled(Vector3.ONE * cattail_mesh_scale)
+		candidates.append(Transform3D(cattail_basis, Vector3(px, height - 0.05, pz)))
 	_add_multimesh("BeaverDamCattails", MODEL_CATTAILS, candidates, false)
 
 ## Three roaming wood bison herds. Each herd owns its own wander behaviour; this
@@ -1553,12 +1553,12 @@ func _model_bounds(root: Node3D) -> AABB:
 	return bounds
 
 func _collect_bounds(node: Node3D, xform: Transform3D, boxes: Array[AABB]) -> void:
-	var transform := xform * node.transform
+	var child_xform := xform * node.transform
 	if node is MeshInstance3D and node.mesh != null:
-		boxes.append(transform * node.get_aabb())
+		boxes.append(child_xform * node.get_aabb())
 	for child in node.get_children():
 		if child is Node3D:
-			_collect_bounds(child, transform, boxes)
+			_collect_bounds(child, child_xform, boxes)
 
 func _add_multimesh(node_name: String, model_path: String, transforms: Array[Transform3D], cast_shadow: bool) -> void:
 	if transforms.is_empty():
@@ -1606,7 +1606,7 @@ func _merge_scene_meshes(model_path: String) -> ArrayMesh:
 	return merged
 
 func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMesh) -> void:
-	var transform := parent_transform * node.transform
+	var child_xform := parent_transform * node.transform
 	if node is MeshInstance3D:
 		var source := node as MeshInstance3D
 		var mesh := source.mesh
@@ -1614,7 +1614,7 @@ func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMe
 			for surface_index in mesh.get_surface_count():
 				var surface := SurfaceTool.new()
 				surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-				surface.append_from(mesh, surface_index, transform)
+				surface.append_from(mesh, surface_index, child_xform)
 				var material := source.material_override
 				if material == null:
 					material = mesh.surface_get_material(surface_index)
@@ -1623,4 +1623,4 @@ func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMe
 				surface.commit(merged)
 	for child in node.get_children():
 		if child is Node3D:
-			_append_meshes(child, transform, merged)
+			_append_meshes(child, child_xform, merged)

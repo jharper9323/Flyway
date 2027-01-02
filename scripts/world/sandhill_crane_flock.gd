@@ -200,12 +200,12 @@ func _animate(delta: float) -> void:
 		crane.node.transform = _pose(crane)
 
 func _pose(crane: Crane) -> Transform3D:
-	var basis := Basis(Vector3.UP, crane.heading).scaled(Vector3.ONE * crane.scale)
+	var crane_basis := Basis(Vector3.UP, crane.heading).scaled(Vector3.ONE * crane.scale)
 	# A dipping bird settles a touch as it folds its neck down.
 	var settle := crane.peck * 0.01 * crane.scale
 	var bob := sin(crane.bob_phase) * bob_height * crane.scale * (1.0 - crane.peck * 0.5)
 	var origin := Vector3(crane.position.x, crane.ground - wade_sink + bob - settle, crane.position.y)
-	return Transform3D(basis, origin)
+	return Transform3D(crane_basis, origin)
 
 func _is_roostable(point: Vector2) -> bool:
 	if point.length() > bounds_radius:
