@@ -1,0 +1,57 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/migration_flight.gd" id="1_migration"]
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_migration"]
+sky_top_color = Color(0.24, 0.42, 0.72, 1)
+sky_horizon_color = Color(1.0, 0.88, 0.72, 1)
+sky_curve = 0.12
+ground_bottom_color = Color(0.18, 0.2, 0.18, 1)
+ground_horizon_color = Color(0.92, 0.78, 0.6, 1)
+ground_curve = 0.05
+sun_angle_max = 18.0
+sun_curve = 0.1
+[sub_resource type="Environment" id="Environment_migration"]
+background_mode = 2
+sky = SubResource("ProceduralSkyMaterial_migration")
+ambient_light_source = 3
+ambient_light_energy = 0.7
+tonemap_mode = 3
+tonemap_white = 6.0
+glow_enabled = true
+glow_intensity = 0.35
+glow_bloom = 0.06
+glow_hdr_threshold = 1.0
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(1.0, 0.86, 0.68, 1)
+fog_light_energy = 0.8
+fog_depth_begin = 80.0
+fog_depth_end = 420.0
+[node name="MigrationFlight" type="Node3D"]
+script = ExtResource("1_migration")
+demo_mode = false
+next_scene_path = "res://scenes/stops/platte_river.tscn"
+min_flight_duration = 7.0
+demo_end_screen_path = "res://scenes/ui/demo_end_screen.tscn"
+target_stop_index = 1
+fade_duration = 0.5
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 12)
+current = true
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_migration")
+[node name="InfoLayer" type="CanvasLayer" parent="."]
+layer = 50
+[node name="Title" type="Label" parent="InfoLayer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_right = 0.0
+offset_bottom = 0.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "Flying to the next stopover..."
+theme_override_colors/font_color = Color(1, 0.97, 0.9, 1)
+theme_override_font_sizes/font_size = 28

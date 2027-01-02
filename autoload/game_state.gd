@@ -38,6 +38,10 @@ const RARE_COLLECTIBLE_TOTAL: int = 5
 const FORAGE_TOTAL: int = 12
 ## Permanent max-stamina bonus granted by each forage pickup, in stamina points.
 const FORAGE_STAMINA_BONUS: float = 5.0
+## Scene the departure gate hands the run to while the next stopover loads.
+const MIGRATION_FLIGHT_SCENE: String = "res://scenes/world/migration_flight.tscn"
+## Warm cloud-white fade used for the migration hand-off, in seconds.
+const MIGRATION_FADE_SEC: float = 0.5
 
 ## Bird species currently being flown (null until a species is selected).
 @export var active_species: BirdSpecies = null
@@ -78,6 +82,19 @@ var stop_discoveries: int = 0
 var stop_forage: int = 0
 ## True while the bird is flying through the current stop's departure tailwind.
 var departure_ready: bool = false
+## True while the departure gate owns the hand-off to the migration flight.
+var migration_transition_active: bool = false
+## Destination and target stop captured by the current migration hand-off.
+var migration_pending_next_scene: String = ""
+var migration_pending_stop_index: int = -1
+var migration_pending_demo_mode: bool = false
+var migration_pending_min_flight_duration: float = 7.0
+## Persistent warm fade that covers the departing HUD while the hand-off runs.
+var _migration_fade_layer: CanvasLayer = null
+var _migration_fade: ColorRect = null
+var _migration_fade_tween: Tween = null
+## HUD nodes hidden for the duration of the hand-off.
+var _hidden_hud: Array[Node] = []
 ## Permanent max-stamina upgrades earned from forage. BirdPlayer adds this on top of
 ## the species' base stamina, so every upgrade survives the stopover scene change.
 var max_stamina_bonus: float = 0.0
@@ -152,6 +169,152 @@ func begin_stop(stop_index: int) -> void:
 	stop_forage = 0
 	departure_ready = false
 	_clock_running = true
+	current_stop_index_changed.emit(current_stop_index)
+
+## Starts the threaded hand-off to the next stopover.
+##
+## The gate calls this when the bird enters its departure corridor. It fades the
+## departing HUD to a warm cloud-white, swaps in the migration flight scene, and
+## leaves the route index untouched. The migration flight moves the index to
+## `target_stop_index` only at the instant it swaps in the destination, so the
+## main HUD can never display the next stop while the bird is still over the
+## current stop or mid-flight.
+func request_migration_transition(next_scene_path: String, target_stop_index: int, demo_mode: bool, min_flight_duration: float) -> void:
+	if migration_transition_active:
+		return
+	if next_scene_path.is_empty():
+		push_error("GameState: cannot start a migration hand-off without a next scene path.")
+		return
+	migration_transition_active = true
+	migration_pending_next_scene = next_scene_path
+	migration_pending_stop_index = target_stop_index
+	migration_pending_demo_mode = demo_mode
+	migration_pending_min_flight_duration = min_flight_duration
+	_hide_main_hud()
+	_ensure_migration_fade()
+	if _migration_fade == null or not is_instance_valid(_migration_fade):
+		migration_transition_active = false
+		restore_main_hud()
+		push_error("GameState: unable to create the migration fade overlay.")
+		return
+	get_tree().paused = false
+	_migration_fade.modulate.a = 0.0
+	if _migration_fade_tween != null and _migration_fade_tween.is_valid():
+		_migration_fade_tween.kill()
+	_migration_fade_tween = create_tween()
+	_migration_fade_tween.tween_property(_migration_fade, "modulate:a", 1.0, MIGRATION_FADE_SEC)
+	_migration_fade_tween.finished.connect(_on_migration_fade_finished, CONNECT_ONE_SHOT)
+
+## Fades the shared hand-off overlay out and gives ownership of it to `new_parent`
+## (or the current scene when omitted). Returns null when no hand-off overlay
+## exists.
+func hand_off_transition_fade(new_parent: Node = null) -> CanvasLayer:
+	if _migration_fade_layer == null or not is_instance_valid(_migration_fade_layer):
+		return null
+	var layer: CanvasLayer = _migration_fade_layer
+	var target: Node = new_parent if new_parent != null else get_tree().current_scene
+	if target == null:
+		return layer
+	layer.reparent(target, true)
+	_migration_fade_layer = null
+	_migration_fade = null
+	return layer
+
+## Builds the persistent warm fade used by the hand-off.
+func _ensure_migration_fade() -> void:
+	if _migration_fade != null and is_instance_valid(_migration_fade):
+		return
+	if _migration_fade_layer != null and is_instance_valid(_migration_fade_layer):
+		_migration_fade_layer.queue_free()
+	_migration_fade_layer = CanvasLayer.new()
+	_migration_fade_layer.name = "MigrationTransitionFade"
+	_migration_fade_layer.layer = 128
+	add_child(_migration_fade_layer)
+	_migration_fade = ColorRect.new()
+	_migration_fade.name = "Fade"
+	_migration_fade.color = Color(1.0, 0.98, 0.95, 0.0)
+	_migration_fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_migration_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_migration_fade_layer.add_child(_migration_fade)
+
+## Hides the main stopover HUD for the hand-off. The HUD is a CanvasLayer in the
+## flight scenes; matching its script keeps this working if the node is renamed.
+func _hide_main_hud() -> void:
+	var root: Node = get_tree().root
+	if root == null:
+		return
+	for node in root.find_children("*", "CanvasLayer", true, false):
+		if not _is_flight_hud(node):
+			continue
+		if _hidden_hud.has(node):
+			continue
+		_hidden_hud.append(node)
+		node.visible = false
+
+func _is_flight_hud(node: Node) -> bool:
+	var script: Script = node.get_script()
+	if script == null:
+		return false
+	return str(script.resource_path).ends_with("flight_hud.gd")
+
+## Restores any HUD hidden by an aborted hand-off.
+func restore_main_hud() -> void:
+	for node in _hidden_hud:
+		if is_instance_valid(node):
+			node.visible = true
+	_hidden_hud.clear()
+
+func _on_migration_fade_finished() -> void:
+	if not migration_transition_active:
+		return
+	var packed: PackedScene = load(MIGRATION_FLIGHT_SCENE) as PackedScene
+	if packed == null:
+		push_error("GameState: migration flight scene '%s' could not be loaded." % MIGRATION_FLIGHT_SCENE)
+		abort_migration_transition()
+		return
+	get_tree().change_scene_to_packed(packed)
+
+## Clears the hand-off bookkeeping once the migration flight has swapped in its
+## destination. The fade overlay, if still owned by GameState, is left to the
+## caller so it can be faded out with the scene that owns it.
+func reset_migration_transition_state() -> void:
+	migration_transition_active = false
+	migration_pending_next_scene = ""
+	migration_pending_stop_index = -1
+	migration_pending_demo_mode = false
+	migration_pending_min_flight_duration = 7.0
+	restore_main_hud()
+
+## Clears a hand-off that could not continue, restoring the departing HUD.
+func abort_migration_transition() -> void:
+	if _migration_fade_tween != null and _migration_fade_tween.is_valid():
+		_migration_fade_tween.kill()
+	_migration_fade_tween = null
+	if _migration_fade != null and is_instance_valid(_migration_fade):
+		var fade_tween: Tween = create_tween()
+		fade_tween.tween_property(_migration_fade, "modulate:a", 0.0, MIGRATION_FADE_SEC)
+	reset_migration_transition_state()
+
+## The configuration the migration flight scene reads when it is opened by the
+## transition hook instead of being instantiated with exports.
+func get_migration_transition_config() -> Dictionary:
+	return {
+		"active": migration_transition_active,
+		"demo_mode": migration_pending_demo_mode,
+		"next_scene_path": migration_pending_next_scene,
+		"min_flight_duration": migration_pending_min_flight_duration,
+		"stop_index": migration_pending_stop_index,
+	}
+
+## Moves the route to `stop_index` immediately before a destination scene swap.
+## This deliberately does not reset per-stop counters; the arriving stopover calls
+## begin_stop() in its own _ready().
+func set_migration_stop_index(stop_index: int) -> void:
+	var route: PackedStringArray = get_route()
+	if stop_index < 0 or stop_index > route.size():
+		push_error("GameState: migration stop index %d is outside the route (0..%d)." % [stop_index, route.size()])
+		return
+	current_stop_index = stop_index
 	current_stop_index_changed.emit(current_stop_index)
 
 ## Re-emits the current stopover's arrival so the new scene's HUD can welcome the
