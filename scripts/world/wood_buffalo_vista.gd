@@ -1031,6 +1031,7 @@ func _populate() -> void:
 	_place_companion_birds()
 	_place_rare_collectibles()
 	_place_forage_pickups()
+	_place_forage_spots()
 
 func _place_trees() -> void:
 	var spruce: Array[Transform3D] = []
@@ -2012,3 +2013,28 @@ func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMe
 	for child in node.get_children():
 		if child is Node3D:
 			_append_meshes(child, child_xform, merged)
+
+func _place_forage_spots() -> void:
+	var spots := [
+		{"id":"wb_forage_wetland_01","habitat":0,"pos":Vector2(10.0,-20.0)},
+		{"id":"wb_forage_wetland_02","habitat":0,"pos":Vector2(14.0,-24.0)},
+		{"id":"wb_forage_wetland_03","habitat":0,"pos":Vector2(30.0,-44.0)},
+		{"id":"wb_forage_wetland_04","habitat":0,"pos":Vector2(-10.0,-76.0)},
+		{"id":"wb_forage_mudflat_01","habitat":1,"pos":Vector2(26.0,84.0)},
+		{"id":"wb_forage_mudflat_02","habitat":1,"pos":Vector2(22.0,82.0)},
+		{"id":"wb_forage_mudflat_03","habitat":1,"pos":Vector2(0.0,76.0)},
+		{"id":"wb_forage_mudflat_04","habitat":1,"pos":Vector2(10.0,78.0)},
+		{"id":"wb_forage_berry_01","habitat":2,"pos":Vector2(54.0,-26.0)},
+		{"id":"wb_forage_berry_02","habitat":2,"pos":Vector2(28.0,-42.0)},
+		{"id":"wb_forage_berry_03","habitat":2,"pos":Vector2(-48.0,44.0)},
+		{"id":"wb_forage_berry_04","habitat":2,"pos":Vector2(-80.0,16.0)},
+	]
+	for s in spots:
+		var spot := ForageSpot.new()
+		spot.name = "ForageSpot_%s" % s["id"]
+		spot.spot_id = s["id"]
+		spot.habitat = s["habitat"]
+		var p := s["pos"] as Vector2
+		var height := maxf(_height_at(p.x, p.y), water_level + 0.06)
+		spot.position = Vector3(p.x, height, p.y)
+		add_child(spot)
