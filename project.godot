@@ -18,6 +18,7 @@ run/main_scene="res://scenes/ui/bird_select.tscn"
 [autoload]
 
 GameState="*res://autoload/game_state.gd"
+SteamService="*res://scripts/autoload/steam_service.gd"
 
 [input]
 
