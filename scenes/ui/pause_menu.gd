@@ -20,7 +20,7 @@ const WISHLIST_URL: String = "https://store.steampowered.com/"
 @onready var _journal_button: Button = $Menu/Center/Frame/Margin/VBox/JournalButton
 @onready var _bird_select_button: Button = $Menu/Center/Frame/Margin/VBox/BirdSelectButton
 @onready var _quit_button: Button = $Menu/Center/Frame/Margin/VBox/QuitButton
-@onready var _settings_panel: Control = $SettingsPanel
+@onready var _settings_panel: SettingsPanel = $SettingsPanel
 
 func _ready() -> void:
 	# Input and buttons must keep answering while the rest of the tree is paused.
@@ -38,7 +38,6 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if _settings_panel.visible:
 		_settings_panel.close()
-		_menu.visible = true
 		_settings_button.grab_focus()
 		get_viewport().set_input_as_handled()
 		return
@@ -58,6 +57,12 @@ func open() -> void:
 func _on_settings_pressed() -> void:
 	_menu.visible = false
 	_settings_panel.open()
+	if not _settings_panel.closed.is_connected(_on_settings_closed):
+		_settings_panel.closed.connect(_on_settings_closed)
+
+func _on_settings_closed() -> void:
+	_menu.visible = true
+	_settings_button.grab_focus()
 
 func _on_wishlist_pressed() -> void:
 	var steam := get_node_or_null("/root/SteamService")

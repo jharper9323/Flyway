@@ -1,6 +1,8 @@
 extends Control
 class_name SettingsPanel
 
+signal closed
+
 @onready var _master: HSlider = $VBox/AudioMaster
 @onready var _ambience: HSlider = $VBox/AudioAmbience
 @onready var _sfx: HSlider = $VBox/AudioSFX
@@ -43,13 +45,14 @@ func _ready() -> void:
 	_back.pressed.connect(_on_back)
 	_master.grab_focus()
 
+func _on_back() -> void:
+	visible = false
+	closed.emit()
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
 		_on_back()
 		get_viewport().set_input_as_handled()
-
-func _on_back() -> void:
-	visible = false
 
 func open() -> void:
 	visible = true
@@ -57,3 +60,4 @@ func open() -> void:
 
 func close() -> void:
 	visible = false
+	closed.emit()
