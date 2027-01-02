@@ -131,8 +131,8 @@ func play_flap() -> void:
 	_flap_env = 1.0
 
 func _update_wind_params() -> void:
-	var base_pitch := lerp(wind_min_pitch, wind_max_pitch, speed_ratio)
-	var base_volume := lerp(wind_min_volume, wind_max_volume, speed_ratio)
+	var base_pitch := lerp(wind_min_pitch, wind_max_pitch, _speed_ratio)
+	var base_volume := lerp(wind_min_volume, wind_max_volume, _speed_ratio)
 	# Thermal swell: airy hum lift.
 	_pitch = base_pitch * (1.0 + 0.12 * _thermal_level)
 	_volume = base_volume * (1.0 + 0.35 * _thermal_level + 0.25 * _tailwind_level)
@@ -150,7 +150,7 @@ func set_perched(active: bool) -> void:
 	_perched = active
 
 ## Guarded SFX playback slot helper (no-op if unassigned).
-func play_stream(streams: Array[AudioStream], bus: StringName = &"SFX") -> void:
+func play_stream(streams: Array[AudioStream], bus: StringName = sfx_bus) -> void:
 	if streams.is_empty():
 		return
 	var s: AudioStream = streams[randi() % streams.size()]
