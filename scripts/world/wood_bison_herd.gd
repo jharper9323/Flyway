@@ -13,8 +13,8 @@ extends Node3D
 ## The vista owns the terrain, so it hands over a height sampler callable plus the
 ## circles the herd should keep out of (the salt sheet, the landing shelf, landmarks).
 
-const MODEL_WALK: String = "res://assets/models/wood_bison_v2.glb"
-const MODEL_GRAZE: String = "res://assets/models/wood_bison_grazing.glb"
+const MODEL_WALK: String = "res://assets/models/wood_bison.glb"
+const MODEL_GRAZE: String = "res://assets/models/wood_bison.glb"
 ## Grazing holds position (with no drift) until the timer runs out, then walks.
 const GRAZING: int = 0
 const WALKING: int = 1
@@ -140,6 +140,17 @@ func _spawn_herd() -> void:
 	for index in herd_size:
 		var container := Node3D.new()
 		container.name = "WoodBison_%d" % index
+		# Collision body so the player crane cannot walk through the bison.
+		var body := StaticBody3D.new()
+		body.name = "BisonBody"
+		var capsule := CapsuleShape3D.new()
+		capsule.radius = 0.55
+		capsule.height = 1.6
+		var col := CollisionShape3D.new()
+		col.shape = capsule
+		col.position = Vector3(0.0, 0.8, 0.0)
+		body.add_child(col)
+		container.add_child(body)
 		var bison := Bison.new()
 		bison.node = container
 		bison.home = _pick_spawn_point()
@@ -249,7 +260,18 @@ func _walk(bison: Bison, delta: float) -> void:
 		bison.target_heading = _heading_towards(to_target.normalized())
 	bison.heading = _turn_towards(bison.heading, bison.target_heading, turn_rate * delta)
 	var step := bison.position + _planar(_forward(bison.heading)) * bison.speed * delta
-	if _is_walkable(step):
+	# Minimum separation: never clump into another bison.
+	var separated := true
+	for other in _animals:
+		if other == bison:
+			continue
+		if step.distance_to(other.position) < 1.6:
+			separated = false
+			break
+	if not separated:
+		bison.travel_speed = 0.0
+		bison.target_heading = _heading_towards(bison.loop_center - bison.position)
+	elif _is_walkable(step):
 		bison.position = step
 		bison.travel_speed = bison.speed
 	else:
