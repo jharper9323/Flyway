@@ -12,8 +12,26 @@ extends Node
 ## Airspeed ratio: 0.0 is still air, 1.0 is cruise. Drives wind pitch and volume.
 @export var speed_ratio: float = 0.0:
 	set(value):
-		speed_ratio = clampf(value, 0.0, 1.0)
-		_update_wind_params()
+		_target_speed_ratio = clampf(value, 0.0, 1.0)
+
+## Target airspeed ratio smoothed into the live value.
+var _target_speed_ratio: float = 0.0
+
+## Audio bus routing.
+@export var wind_bus: StringName = &"Wind"
+@export var sfx_bus: StringName = &"SFX"
+
+## Optional swappable SFX slots (drop-in .ogg/.wav). Null-safe.
+@export var flap_streams: Array[AudioStream] = []
+@export var rustle_streams: Array[AudioStream] = []
+@export var bird_call_streams: Array[AudioStream] = []
+
+## Thermal / tailwind state.
+var _thermal_level: float = 0.0
+var _thermal_target: float = 0.0
+var _tailwind_level: float = 0.0
+var _tailwind_target: float = 0.0
+var _perched: bool = false
 
 ## Minimum wind volume (at speed_ratio 0.0).
 @export var wind_min_volume: float = 0.04
@@ -70,12 +88,22 @@ func _ready() -> void:
 	generator.mix_rate = int(SAMPLE_RATE)
 	generator.buffer_length = 0.5
 	player.stream = generator
+	player.bus = wind_bus
 	player.play()
 	playback = player.get_stream_playback()
 
+	_target_speed_ratio = speed_ratio
 	_update_wind_params()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	# Smooth damping so volume/pitch never step abruptly.
+	speed_ratio = lerpf(speed_ratio, _target_speed_ratio, 1.0 - exp(-8.0 * delta))
+	_thermal_level = lerpf(_thermal_level, _thermal_target, 1.0 - exp(-3.0 * delta))
+	_tailwind_level = lerpf(_tailwind_level, _tailwind_target, 1.0 - exp(-4.0 * delta))
+	if _perched:
+		speed_ratio = 0.0
+	_update_wind_params()
+
 	if playback == null:
 		return
 
@@ -100,8 +128,37 @@ func play_flap() -> void:
 	_flap_env = 1.0
 
 func _update_wind_params() -> void:
-	_pitch = lerp(wind_min_pitch, wind_max_pitch, speed_ratio)
-	_volume = lerp(wind_min_volume, wind_max_volume, speed_ratio)
+	var base_pitch := lerp(wind_min_pitch, wind_max_pitch, speed_ratio)
+	var base_volume := lerp(wind_min_volume, wind_max_volume, speed_ratio)
+	# Thermal swell: airy hum lift.
+	_pitch = base_pitch * (1.0 + 0.12 * _thermal_level)
+	_volume = base_volume * (1.0 + 0.35 * _thermal_level + 0.25 * _tailwind_level)
+
+## Thermal updraft enter/exit.
+func set_thermal(active: bool) -> void:
+	_thermal_target = 1.0 if active else 0.0
+
+## Tailwind boost.
+func set_tailwind(active: bool) -> void:
+	_tailwind_target = 1.0 if active else 0.0
+
+## Perched state silences wind.
+func set_perched(active: bool) -> void:
+	_perched = active
+
+## Guarded SFX playback slot helper (no-op if unassigned).
+func play_stream(streams: Array[AudioStream], bus: StringName) -> void:
+	if streams.is_empty():
+		return
+	var s: AudioStream = streams[randi() % streams.size()]
+	if s == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	p.bus = bus
+	add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
 
 func _mix_frame() -> Vector2:
 	var frame_delta: float = 1.0 / SAMPLE_RATE
