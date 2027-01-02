@@ -36,7 +36,7 @@ func _align_ribbons_to_wind() -> void:
 	# local space so the ribbon emitter streams with the actual push vector.
 	if wind_direction.length_squared() < 0.0001:
 		return
-	var local_dir: Vector3 = (-global_transform.basis * wind_direction).normalized()
+	var local_dir: Vector3 = (global_transform.basis.inverse() * wind_direction).normalized()
 	if local_dir.length_squared() < 0.0001:
 		return
 	var up := Vector3.RIGHT if absf(local_dir.dot(Vector3.UP)) > 0.99 else Vector3.UP
