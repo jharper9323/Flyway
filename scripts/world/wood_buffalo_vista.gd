@@ -647,12 +647,10 @@ func _ground_colour(height: float, normal_y: float, x: float, z: float) -> Color
 	return colour.lightened((facet - 0.5) * 0.07)
 
 func _build_water() -> void:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = water_tint
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.metallic = water_metallic
-	material.roughness = water_roughness
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var shader := load("res://shaders/stylized_water.gdshader") as Shader
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("shallow_color", water_tint)
 
 	var water := MeshInstance3D.new()
 	water.name = "Water"

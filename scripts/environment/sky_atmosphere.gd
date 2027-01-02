@@ -118,6 +118,11 @@ func _add_environment() -> void:
 	env_resource.background_mode = Environment.BG_SKY
 	env_resource.fog_enabled = true
 	env_resource.fog_color = fog_color
+	env_resource.fog_light_color = Color(1.0, 0.72, 0.45, 1.0)
+	env_resource.fog_light_energy = 1.0
+	env_resource.fog_density = 0.0022
+	env_resource.fog_aerial_perspective = 0.42
+	env_resource.fog_sky_affect = 0.2
 	env_resource.fog_depth = 250.0
 	env_resource.fog_depth_begin = 20.0
 
@@ -176,3 +181,4 @@ func _update_lighting() -> void:
 func _update_fog() -> void:
 	if env_resource != null:
 		env_resource.fog_color = fog_color
+		env_resource.fog_light_color = Color(1.0, 0.72, 0.45, 1.0)
