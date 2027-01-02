@@ -176,9 +176,29 @@ wind_direction = Vector3(0, 0, 1)
 boost_speed = 14.0
 stamina_drain_multiplier = 0.35
 
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_departure"]
+emission_shape = 1
+emission_sphere_radius = 1.5
+direction = Vector3(0, 1, 0)
+spread = 15.0
+initial_velocity_min = 1.5
+initial_velocity_max = 3.0
+gravity = Vector3(0, 0.5, 0)
+scale_min = 0.6
+scale_max = 1.0
+color = Color(1, 0.92, 0.6, 0.7)
+
+[sub_resource type="SphereMesh" id="SphereMesh_departure"]
+radius = 0.08
+height = 0.16
+radial_segments = 6
+rings = 4
+
 [node name="ThermalColumn" type="GPUParticles3D" parent="DepartureGate"]
 amount = 30
 lifetime = 4.0
+process_material = SubResource("ParticleProcessMaterial_departure")
+draw_pass_1 = SubResource("SphereMesh_departure")
 cast_shadow = 0
 visibility_aabb = AABB(-6, 0, -6, 12, 40, 12)
 
