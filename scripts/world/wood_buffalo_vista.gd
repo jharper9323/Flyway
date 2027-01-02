@@ -18,6 +18,9 @@ extends Node3D
 
 ## Fired the first time the bird flies close to a landmark, so the HUD can name it.
 signal landmark_discovered(display_name: String, world_position: Vector3)
+## Same event with the stable discovery id, so one display name shared by several
+## volumes (the three wood bison herds) still produces a single banner.
+signal landmark_discovery_id(discovery_id: String, display_name: String, world_position: Vector3)
 
 const MODEL_SPRUCE: String = "res://assets/models/spruce_tree.glb"
 const MODEL_TAMARACK: String = "res://assets/models/tamarack_tree.glb"
@@ -387,7 +390,6 @@ var _pond_pit_falloffs: PackedFloat32Array = PackedFloat32Array()
 ## Dry benches stepping up around each basin: (x, z, radius, height).
 var _pond_rims: PackedVector4Array = PackedVector4Array()
 var _pond_rim_falloffs: PackedFloat32Array = PackedFloat32Array()
-var _pond_water_index: int = 0
 ## Lowest terrain height the mesh may reach, lowered for any deep cut-out.
 var _terrain_floor: float = 0.0
 var _discovered: Dictionary = {}
@@ -888,8 +890,7 @@ func _add_pond_water(center: Vector2, radius: float, height: float) -> void:
 	disc.height = 0.08
 	disc.radial_segments = 48
 	var water := MeshInstance3D.new()
-	water.name = "PondWater_%d" % _pond_water_index
-	_pond_water_index += 1
+	water.name = "PondWater"
 	water.mesh = disc
 	water.material_override = material
 	water.position = Vector3(center.x, height - 0.03, center.y)
@@ -1030,6 +1031,7 @@ func _populate() -> void:
 	_place_companion_birds()
 	_place_rare_collectibles()
 	_place_forage_pickups()
+	_place_forage_spots()
 
 func _place_trees() -> void:
 	var spruce: Array[Transform3D] = []
@@ -1363,6 +1365,8 @@ func _create_golden_hour_camera() -> void:
 	_golden_hour_camera.pan_out_sec = viewpoint_pan_out_sec
 	_golden_hour_camera.frame_distance = viewpoint_frame_distance
 	_golden_hour_camera.frame_height = viewpoint_frame_height
+	_golden_hour_camera.pan_started.connect(_on_postcard_mode_started)
+	_golden_hour_camera.pan_finished.connect(_on_postcard_mode_finished)
 	add_child(_golden_hour_camera)
 
 ## Scenic perches over the salt plains, the karst bowl and the beaver dam. The
@@ -1497,6 +1501,14 @@ func _on_viewpoint_entered(_landmark_name: String, focus_position: Vector3, perc
 	if _golden_hour_camera == null:
 		return
 	_golden_hour_camera.play_pan(focus_position, perch_position)
+
+## Golden Hour postcard mode: the cinematic camera owns the HUD suppression for
+## the duration of the shot so the player can watch the landmark without overlay.
+func _on_postcard_mode_started() -> void:
+	GameState.set_postcard_mode(true)
+
+func _on_postcard_mode_finished() -> void:
+	GameState.set_postcard_mode(false)
 
 ## Five tucked-away finds: a pebble in the sinkhole bowl, a feather past the far
 ## end of the dam, one under the tower, one out on the salt pan and one behind the
@@ -1739,6 +1751,7 @@ func _on_discovery_body_entered(body: Node3D, display_name: String, centre: Vect
 		return
 	_discovered[discovery_key] = true
 	landmark_discovered.emit(display_name, centre)
+	landmark_discovery_id.emit(discovery_key, display_name, centre)
 
 ## Reed bed along the channel banks around the dam. The scattered cattails keep
 ## out of the dam's capsule, so this plants a guaranteed cluster in the shallows.
@@ -2000,3 +2013,28 @@ func _append_meshes(node: Node3D, parent_transform: Transform3D, merged: ArrayMe
 	for child in node.get_children():
 		if child is Node3D:
 			_append_meshes(child, child_xform, merged)
+
+func _place_forage_spots() -> void:
+	var spots := [
+		{"id":"wb_forage_wetland_01","habitat":0,"pos":Vector2(10.0,-20.0)},
+		{"id":"wb_forage_wetland_02","habitat":0,"pos":Vector2(14.0,-24.0)},
+		{"id":"wb_forage_wetland_03","habitat":0,"pos":Vector2(30.0,-44.0)},
+		{"id":"wb_forage_wetland_04","habitat":0,"pos":Vector2(-10.0,-76.0)},
+		{"id":"wb_forage_mudflat_01","habitat":1,"pos":Vector2(26.0,84.0)},
+		{"id":"wb_forage_mudflat_02","habitat":1,"pos":Vector2(22.0,82.0)},
+		{"id":"wb_forage_mudflat_03","habitat":1,"pos":Vector2(0.0,76.0)},
+		{"id":"wb_forage_mudflat_04","habitat":1,"pos":Vector2(10.0,78.0)},
+		{"id":"wb_forage_berry_01","habitat":2,"pos":Vector2(54.0,-26.0)},
+		{"id":"wb_forage_berry_02","habitat":2,"pos":Vector2(28.0,-42.0)},
+		{"id":"wb_forage_berry_03","habitat":2,"pos":Vector2(-48.0,44.0)},
+		{"id":"wb_forage_berry_04","habitat":2,"pos":Vector2(-80.0,16.0)},
+	]
+	for s in spots:
+		var spot := ForageSpot.new()
+		spot.name = "ForageSpot_%s" % s["id"]
+		spot.spot_id = s["id"]
+		spot.habitat = s["habitat"]
+		var p := s["pos"] as Vector2
+		var height := maxf(_height_at(p.x, p.y), water_level + 0.06)
+		spot.position = Vector3(p.x, height, p.y)
+		add_child(spot)
