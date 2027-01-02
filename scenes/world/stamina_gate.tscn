@@ -1,0 +1,71 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://scripts/world/stamina_gate.gd" id="1_gate"]
+
+[sub_resource type="Curve" id="Curve_ribbon_taper"]
+_data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(0.5, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_gate"]
+sections = 16
+section_length = 0.65
+section_segments = 4
+curve = SubResource("Curve_ribbon_taper")
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_gate"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(1.0, 0.9, 0.72, 0.22)
+blend_mode = 1
+cull_mode = 2
+vertex_color_use_as_albedo = true
+use_particle_trails = true
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_gate"]
+emission_shape = 3
+emission_box_extents = Vector3(1.0, 0.4, 1.0)
+direction = Vector3(0, 0, -1)
+spread = 8.0
+initial_velocity_min = 3.0
+initial_velocity_max = 7.0
+gravity = Vector3(0, 0, 0)
+scale_min = 0.6
+scale_max = 1.0
+color = Color(1.0, 0.92, 0.74, 0.55)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_gate"]
+size = Vector3(7.0, 9.0, 0.8)
+
+[node name="StaminaGate" type="Area3D"]
+collision_layer = 0
+collision_mask = 1
+script = ExtResource("1_gate")
+
+[node name="RibbonLeft" type="GPUParticles3D" parent="."]
+amount = 7
+lifetime = 1.8
+trail_enabled = true
+trail_lifetime = 1.1
+draw_order = 3
+process_material = SubResource("ParticleProcessMaterial_gate")
+draw_pass_1 = SubResource("RibbonTrailMesh_gate")
+material_override = SubResource("StandardMaterial3D_gate")
+cast_shadow = 0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5, 0, 0)
+
+[node name="RibbonRight" type="GPUParticles3D" parent="."]
+amount = 7
+lifetime = 1.8
+trail_enabled = true
+trail_lifetime = 1.1
+draw_order = 3
+process_material = SubResource("ParticleProcessMaterial_gate")
+draw_pass_1 = SubResource("RibbonTrailMesh_gate")
+material_override = SubResource("StandardMaterial3D_gate")
+cast_shadow = 0
+visibility_aabb = AABB(-4, -4, -4, 8, 8, 8)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5, 0, 0)
+
+[node name="Trigger" type="CollisionShape3D" parent="."]
+shape = SubResource("BoxShape3D_gate")

@@ -41,6 +41,8 @@ const MODEL_BEAVER_LODGE: String = "res://assets/models/wb_beaver_lodge.glb"
 const MODEL_FLOODED_STUMP: String = "res://assets/models/wb_flooded_stump.glb"
 const THERMAL_SCENE_PATH: String = "res://scenes/world/thermal_column.tscn"
 const WIND_CURRENT_SCENE_PATH: String = "res://scenes/world/wind_current.tscn"
+## Three non-timed stamina courses built by this manager scene.
+const STAMINA_COURSE_SCENE_PATH: String = "res://scenes/world/stamina_courses.tscn"
 ## Lone companion birds the player can recruit into a trailing flock (Lost Flock bonus).
 const COMPANION_SCENE_PATH: String = "res://scenes/world/companion_bird.tscn"
 
@@ -395,6 +397,8 @@ var _terrain_floor: float = 0.0
 var _discovered: Dictionary = {}
 ## Cinematic camera shared by the Golden Hour viewpoints.
 var _golden_hour_camera: GoldenHourCamera = null
+## Optional stamina course manager placed by _place_stamina_courses().
+var _stamina_course_manager: Node = null
 
 func _ready() -> void:
 	_terrain_floor = water_level - 1.6
@@ -1028,6 +1032,7 @@ func _populate() -> void:
 	_place_beaver_dam_cattails(rng)
 	_place_bison_herds()
 	_place_subzone_flows()
+	_place_stamina_courses()
 	_place_companion_birds()
 	_place_rare_collectibles()
 	_place_forage_pickups()
@@ -1865,6 +1870,22 @@ func _add_wind_current(spot: Vector2, wind: Vector3, speed: float) -> void:
 	current.stamina_drain_multiplier = 0.35
 	current.position = Vector3(spot.x, _height_at(spot.x, spot.y) + 6.0, spot.y)
 	add_child(current)
+
+## Adds the three non-timed wind-ribbon stamina courses. They are plain nodes in
+## the vista, so they move with the stopover and survive the generated scene.
+func _place_stamina_courses() -> void:
+	if _stamina_course_manager != null:
+		return
+	var scene := load(STAMINA_COURSE_SCENE_PATH) as PackedScene
+	if scene == null:
+		push_warning("WoodBuffaloVista: missing stamina course scene %s" % STAMINA_COURSE_SCENE_PATH)
+		return
+	var manager := scene.instantiate() as Node
+	if manager == null:
+		return
+	manager.name = "StaminaCourseManager"
+	add_child(manager)
+	_stamina_course_manager = manager
 
 ## Places three lone companion birds at quiet corners of the park for the Lost
 ## Flock bonus: the Salt Plains edge, the Karst Sinkhole rim and the Beaver Dam

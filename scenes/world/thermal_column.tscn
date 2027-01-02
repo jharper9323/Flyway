@@ -1,45 +1,67 @@
-[gd_scene format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scenes/world/thermal_column.gd" id="1_y572v"]
 
-[sub_resource type="Curve" id="Curve_tail"]
+[sub_resource type="Curve" id="Curve_ribbon_taper"]
 _data = [Vector2(0, 0), 0.0, 0.0, 0, 0, Vector2(0.5, 1), 0.0, 0.0, 0, 0, Vector2(1, 0), 0.0, 0.0, 0, 0]
 point_count = 3
 
 [sub_resource type="RibbonTrailMesh" id="RibbonTrailMesh_therm"]
-sections = 16
-section_length = 0.5
+sections = 14
+section_length = 0.6
 section_segments = 4
-curve = SubResource("Curve_tail")
+curve = SubResource("Curve_ribbon_taper")
 
 [sub_resource type="StandardMaterial3D" id="StandardMaterial3D_ribbon"]
 transparency = 1
 shading_mode = 0
-albedo_color = Color(0.9, 0.95, 1.0, 0.6)
-blend_mode = 0
+albedo_color = Color(1.0, 0.9, 0.72, 0.22)
+blend_mode = 1
 cull_mode = 2
 vertex_color_use_as_albedo = true
 use_particle_trails = true
 
-[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_thermal"]
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_ribbon"]
 emission_shape = 1
 emission_sphere_radius = 2.0
 direction = Vector3(0, 1, 0)
-spread = 20.0
-initial_velocity_min = 1.0
-initial_velocity_max = 2.5
-gravity = Vector3(0, 0.5, 0)
-angular_velocity_min = -1.0
-angular_velocity_max = 1.0
-scale_min = 0.8
-scale_max = 1.2
-color = Color(1, 0.98, 0.9, 0.7)
+spread = 14.0
+initial_velocity_min = 0.8
+initial_velocity_max = 1.8
+gravity = Vector3(0, 0.25, 0)
+angular_velocity_min = -1.5
+angular_velocity_max = 1.5
+scale_min = 0.7
+scale_max = 1.1
+color = Color(1.0, 0.92, 0.74, 0.45)
 
 [sub_resource type="SphereMesh" id="SphereMesh_mote"]
-radius = 0.08
-height = 0.16
+radius = 0.05
+height = 0.10
 radial_segments = 6
 rings = 4
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mote"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(1.0, 0.95, 0.8, 0.32)
+blend_mode = 1
+cull_mode = 2
+vertex_color_use_as_albedo = true
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_mote"]
+emission_shape = 1
+emission_sphere_radius = 2.0
+direction = Vector3(0, 1, 0)
+spread = 25.0
+initial_velocity_min = 0.35
+initial_velocity_max = 1.1
+gravity = Vector3(0, 0.35, 0)
+angular_velocity_min = -2.0
+angular_velocity_max = 2.0
+scale_min = 0.35
+scale_max = 0.8
+color = Color(1.0, 0.95, 0.8, 0.8)
 
 [sub_resource type="CylinderShape3D" id="CylinderShape3D_uiigh"]
 height = 12.0
@@ -51,25 +73,26 @@ collision_mask = 1
 script = ExtResource("1_y572v")
 
 [node name="RibbonTrail" type="GPUParticles3D" parent="."]
-amount = 6
+amount = 4
 lifetime = 3.0
 trail_enabled = true
-trail_lifetime = 1.2
+trail_lifetime = 1.1
 draw_order = 3
-process_material = SubResource("ParticleProcessMaterial_thermal")
+process_material = SubResource("ParticleProcessMaterial_ribbon")
 draw_pass_1 = SubResource("RibbonTrailMesh_therm")
 material_override = SubResource("StandardMaterial3D_ribbon")
 cast_shadow = 0
-visibility_aabb = AABB(-4, -1, -4, 8, 14, 8)
+visibility_aabb = AABB(-4, -1, -4, 8, 24, 8)
 
 [node name="Motes" type="GPUParticles3D" parent="."]
-amount = 24
-lifetime = 4.0
+amount = 44
+lifetime = 5.0
 trail_enabled = false
-process_material = SubResource("ParticleProcessMaterial_thermal")
+process_material = SubResource("ParticleProcessMaterial_mote")
 draw_pass_1 = SubResource("SphereMesh_mote")
+material_override = SubResource("StandardMaterial3D_mote")
 cast_shadow = 0
-visibility_aabb = AABB(-4, -1, -4, 8, 14, 8)
+visibility_aabb = AABB(-4, -1, -4, 8, 24, 8)
 
 [node name="Shape" type="CollisionShape3D" parent="."]
 shape = SubResource("CylinderShape3D_uiigh")
