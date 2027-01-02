@@ -14,6 +14,9 @@ extends Node
 	set(value):
 		_target_speed_ratio = clampf(value, 0.0, 1.0)
 
+## Smoothed live airspeed ratio.
+var _speed_ratio: float = 0.0
+
 ## Target airspeed ratio smoothed into the live value.
 var _target_speed_ratio: float = 0.0
 
@@ -97,11 +100,11 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	# Smooth damping so volume/pitch never step abruptly.
-	speed_ratio = lerpf(speed_ratio, _target_speed_ratio, 1.0 - exp(-8.0 * delta))
+	_speed_ratio = lerpf(_speed_ratio, _target_speed_ratio, 1.0 - exp(-8.0 * delta))
 	_thermal_level = lerpf(_thermal_level, _thermal_target, 1.0 - exp(-3.0 * delta))
 	_tailwind_level = lerpf(_tailwind_level, _tailwind_target, 1.0 - exp(-4.0 * delta))
 	if _perched:
-		speed_ratio = 0.0
+		_speed_ratio = 0.0
 	_update_wind_params()
 
 	if playback == null:
@@ -119,7 +122,7 @@ func set_speed_ratio(ratio: float) -> void:
 
 ## Returns the current airspeed ratio (0.0 = still air, 1.0 = cruise).
 func get_speed_ratio() -> float:
-	return speed_ratio
+	return _speed_ratio
 
 ## Plays a short filtered noise burst for a wing flap.
 func play_flap() -> void:
@@ -147,7 +150,7 @@ func set_perched(active: bool) -> void:
 	_perched = active
 
 ## Guarded SFX playback slot helper (no-op if unassigned).
-func play_stream(streams: Array[AudioStream], bus: StringName) -> void:
+func play_stream(streams: Array[AudioStream], bus: StringName = &"SFX") -> void:
 	if streams.is_empty():
 		return
 	var s: AudioStream = streams[randi() % streams.size()]
