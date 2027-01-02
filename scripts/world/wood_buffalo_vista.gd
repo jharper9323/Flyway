@@ -1873,21 +1873,12 @@ func _add_wind_current(spot: Vector2, wind: Vector3, speed: float) -> void:
 ## slot index, so no two companions compete for one formation offset.
 func _place_companion_birds() -> void:
 	var specs := [
-		{
-			"companion_id": "FlockSaltPlains",
-			"position": Vector2(salt_plains_position.x - 10.0, salt_plains_position.y + 10.0),
-			"slot_index": 0,
-		},
-		{
-			"companion_id": "FlockKarstSinkhole",
-			"position": Vector2(karst_position.x + 8.0, karst_position.y - 12.0),
-			"slot_index": 1,
-		},
-		{
-			"companion_id": "FlockBeaverDam",
-			"position": Vector2(beaver_dam_position.x - 16.0, beaver_dam_position.y + 8.0),
-			"slot_index": 2,
-		},
+		{"companion_id": "MarshPartner", "position": Vector2(nest_position.x, nest_position.y), "slot_index": 0},
+		{"companion_id": "BisonWatcher", "position": Vector2(fallen_log_position.x, fallen_log_position.y), "slot_index": 1},
+		{"companion_id": "DamForager", "position": Vector2(beaver_dam_position.x, beaver_dam_position.y), "slot_index": 2},
+		{"companion_id": "SinkholeSoarer", "position": Vector2(karst_thermal_position.x, karst_thermal_position.y), "slot_index": 3},
+		{"companion_id": "SaltPlainsDrifter", "position": Vector2(salt_perch_position.x, salt_perch_position.y), "slot_index": 4},
+		{"companion_id": "DeltaScout", "position": Vector2(delta_tower_position.x, delta_tower_position.y), "slot_index": 5},
 	]
 	for spec in specs:
 		var scene := load(COMPANION_SCENE_PATH) as PackedScene
