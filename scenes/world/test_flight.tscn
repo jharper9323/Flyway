@@ -1,4 +1,4 @@
-[gd_scene load_steps=25 format=3]
+[gd_scene load_steps=26 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/player/bird_player.tscn" id="1_xqrj7"]
 [ext_resource type="PackedScene" path="res://scenes/world/thermal_column.tscn" id="2_b1ak2"]
@@ -10,6 +10,7 @@
 [ext_resource type="PackedScene" path="res://scenes/world/wind_current.tscn" id="8_wind"]
 [ext_resource type="PackedScene" path="res://scenes/world/wood_buffalo_vista.tscn" id="9_vista"]
 [ext_resource type="PackedScene" path="res://scenes/ui/migration_journal.tscn" id="10_journal"]
+[ext_resource type="PackedScene" path="res://scenes/ui/field_guide.tscn" id="11_field_guide"]
 [ext_resource type="Shader" path="res://shaders/wind_streak.gdshader" id="11_gate_streak"]
 [ext_resource type="Script" path="res://scenes/world/goal_ring.gd" id="12_goal"]
 
@@ -252,3 +253,5 @@ one_shot = true
 [node name="PauseMenu" parent="." instance=ExtResource("7_pause")]
 
 [node name="MigrationJournal" parent="." instance=ExtResource("10_journal")]
+
+[node name="FieldGuide" parent="." instance=ExtResource("11_field_guide")]

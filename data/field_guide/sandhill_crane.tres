@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"sandhill_crane"
+title = "Sandhill Crane"
+category = "Wildlife"
+subtitle = "A grey migrant on the marsh edge"
+description = "Sandhill cranes are medium-sized grey birds with long legs and a distinctive red crown patch. They feed on roots, insects and small vertebrates in wet fields and shallow water. In flight they swing their long necks forward and fly in loose V formations, calling in a rising, trumpeting series."
+hint = "Scan the shallows for a grey crane with a red patch on its head"
+icon = null

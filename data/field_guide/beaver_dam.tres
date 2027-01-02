@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="FieldGuideEntry" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/field_guide_entry.gd" id="1_entry"]
+
+[resource]
+script = ExtResource("1_entry")
+id = &"beaver_dam"
+title = "World's Largest Beaver Dam"
+category = "Landmark"
+subtitle = "An 850-metre log dam in the southern delta"
+description = "Wood Buffalo is home to the world's largest beaver dam, roughly 850 metres long, which went unnoticed until satellite images revealed it in 2007. The dam stretches across a shallow channel and holds back a wide marsh of pondweed and cattails. From above it reads as a dark stitch of timber tying the river to the meadow."
+hint = "Follow the reed-lined channel to a long, low curve of logs crossing the water"
+icon = null
